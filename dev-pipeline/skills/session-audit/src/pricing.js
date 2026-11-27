@@ -57,7 +57,8 @@ export const PRICES = DATA.models;
 /**
  * Relative cost per input token — cache read 0.1×, prefix rewrite 1.25×. The
  * gap between them is what every cache-waste rule prices; `rules.js` re-exports
- * this as PRICE so the multipliers have one definition, not two.
+ * this as PRICE so the multipliers have one definition, not two. It is the
+ * default: `sessionCache` swaps in a model's own `cacheRead` where it has one.
  */
 export const CACHE = DATA.cacheMultipliers;
 
@@ -122,6 +123,29 @@ export function sessionRate(models = {}, date) {
     pricedShare: totalTurns ? pricedTurns / totalTurns : 0,
     unpriced,
   };
+}
+
+/**
+ * Cache multipliers for one session, as `{ input, read, write, write1h }`.
+ *
+ * Every waste rule prices "read at `read`× instead of rewriting at `write`×", in
+ * units of the session's own input rate. Newer models bill cache hits below the
+ * default 0.1× (Opus and Sonnet 5.5: 0.05×; Fable and Mythos 5.1 and 5.2:
+ * 0.025×), so one directory-wide 0.1× overstates every re-read on them, and
+ * re-reads are most of the persistence weight in a long session.
+ *
+ * `read` is blended by turns, as `sessionRate` blends the input rate. A model
+ * with no `cacheRead` of its own, priced or not, uses the default: the
+ * multiplier is a ratio, so it does not need a dollar rate to be right.
+ */
+export function sessionCache(models = {}) {
+  let turns = 0, read = 0;
+  for (const [model, n] of Object.entries(models)) {
+    if (PSEUDO_MODELS.has(normalizeModel(model))) continue;
+    turns += n;
+    read += n * (PRICES[normalizeModel(model)]?.cacheRead ?? CACHE.read);
+  }
+  return { ...CACHE, read: turns ? read / turns : CACHE.read };
 }
 
 /**

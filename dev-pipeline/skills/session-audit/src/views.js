@@ -11,7 +11,7 @@
  * block, at zero LLM cost. Anything the reasoner needs to see in Phase 1
  * belongs here rather than in an ad-hoc query.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SEPARATE_RULES } from './rules.js';
 import { usd } from './pricing.js';
@@ -24,6 +24,8 @@ const lpad = (s, n) => String(s).padStart(n);
 const proj = (p) => String(p).replace(/^-Users-[^-]+-/, '').slice(-28);
 
 const read = (dir, name) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
+/** An artifact added after 0.2.0: a workdir from an older run has none, and the block says so. */
+const readOptional = (dir, name) => (existsSync(join(dir, name)) ? read(dir, name) : null);
 
 export function renderViews(workdir) {
   const manifest = read(workdir, 'manifest.json');
@@ -56,14 +58,17 @@ export function renderViews(workdir) {
   }
   const sum = (pred, key) => Object.entries(byRule).filter(([r]) => pred(r)).reduce((s, [, v]) => s + v[key], 0);
   const headline = sum((r) => !SEPARATE_RULES.has(r), 'w');
-  const separate = sum((r) => SEPARATE_RULES.has(r), 'w');
   const headlineUsd = sum((r) => !SEPARATE_RULES.has(r), 'usd');
-  const separateUsd = sum((r) => SEPARATE_RULES.has(r), 'usd');
 
   say(`## Totals`);
   say(`sessions ${sessions.length} (${(manifest.excludedActive ?? []).length} active excluded) · apiTurns ${turns}`);
   say(`cacheRead ${M(totalRead)} · cacheCreation ${M(totalCreation)} · hitRatio ${(totalRead / (totalRead + totalCreation)).toFixed(3)}`);
-  say(`findings ${findings.length} · headline waste ${K(headline)} = ${usd(headlineUsd)} · separate counterfactual ${K(separate)} = ${usd(separateUsd)}`);
+  say(`findings ${findings.length} · headline waste ${K(headline)} = ${usd(headlineUsd)}`);
+  // Each separate rule prices its own counterfactual, so they are listed one by
+  // one: summing NO_SUBAGENT and FAILURE_LOOP would be the same mistake as
+  // adding either of them to the headline.
+  say(`separate counterfactuals (not in headline, not summed): ${[...SEPARATE_RULES]
+    .map((r) => `${r} ${K(byRule[r]?.w ?? 0)} = ${usd(byRule[r]?.usd ?? 0)}`).join(' · ')}`);
   say(`waste as share of read volume ${((headline / totalRead) * 100).toFixed(2)}%`);
   // Two disclosures the dollar figure is meaningless without. Both are floors,
   // and a floor the reader can see beats a total they over-trust.
@@ -146,7 +151,8 @@ export function renderViews(workdir) {
     excess += ex;
     say(`${pad(label, 8)} turns ${lpad(b.turns, 5)}  cc/turn ${lpad(Math.round(per), 6)}  ${lpad((per / base).toFixed(1) + '×', 6)}  excess ${lpad(ex ? K(ex) : '—', 7)}`);
   }
-  say(`total excess ${K(excess)} raw  =  ${K(excess * 1.15)} cost-equivalent (compare THIS to CACHE_TTL_EXPIRY)`);
+  say(`total excess ${K(excess)} raw  =  ${K(excess * 1.15)} cost-equivalent at 0.1× reads (compare THIS to CACHE_TTL_EXPIRY;`);
+  say(`  that rule uses each session's own read multiplier, up to ×1.225 on models with 0.025× reads)`);
   say();
 
   say(`## Tools by bytes into context`);
@@ -182,6 +188,96 @@ export function renderViews(workdir) {
   say(`## Skills by use`);
   say(Object.entries(overview.skills ?? {}).sort((a, b) => b[1].uses - a[1].uses).slice(0, 12)
     .map(([n, v]) => `${n}:${v.uses}/${v.sessions}s`).join('  '));
+  say();
+
+  renderTurns(say, findings, rateOf);
+  renderRepairs(say, readOptional(workdir, 'repairs.json'));
+  renderInventory(say, readOptional(workdir, 'inventory.json'), manifest.thresholds?.inventoryMinSessions ?? 5);
 
   return out.join('\n');
+}
+
+/**
+ * The prompt-turns to look at first: FAILURE_LOOP (the same failure again and
+ * again) and OUTLIER_TURN (far longer than usual for the project). The prompt
+ * uuid is what `fetch --kind turn_window --uuid` takes.
+ */
+function renderTurns(say, findings, rateOf) {
+  say(`## Prompt-turns: failure loops and outliers`);
+  const loops = findings.filter((f) => f.rule === 'FAILURE_LOOP').sort((a, b) => b.estWasteTokens - a.estWasteTokens);
+  const long = findings.filter((f) => f.rule === 'OUTLIER_TURN')
+    .sort((a, b) => (b.evidenceStats?.toolCalls ?? 0) - (a.evidenceStats?.toolCalls ?? 0));
+  if (!loops.length && !long.length) say(`none`);
+  for (const f of loops.slice(0, 6)) {
+    const e = f.evidenceStats ?? {};
+    const r = rateOf.get(f.sessionId);
+    say(`LOOP    ${f.sessionId} ${pad(proj(f.project), 22)} turn ${lpad(e.promptTurn, 3)}  ${e.failures}× sig ${e.signature} over ${e.distinctInputs} inputs (${(e.tools ?? []).join(',')})  cost ${lpad(K(f.estWasteTokens), 6)} ${r ? usd(f.estWasteTokens * r) : ''}`);
+  }
+  for (const f of long.slice(0, 6)) {
+    const e = f.evidenceStats ?? {};
+    say(`OUTLIER ${f.sessionId} ${pad(proj(f.project), 22)} turn ${lpad(e.promptTurn, 3)}  ${e.toolCalls} calls vs usual ≤${e.envelope} (p90 ${e.p90}, n ${e.samples})  errors ${e.errors}  prompt ${f.turnPointers?.[0] ?? '—'}`);
+  }
+  say(`inspect: node {base_directory}/bin/audit.js fetch <session-id> --kind error_head --limit 5 --max-bytes 300`);
+  say();
+}
+
+/**
+ * Repeated command failures per project, with the spelling that later worked:
+ * candidate facts for the project's CLAUDE.md. Separate: priced as the cost of
+ * the failed attempts, a counterfactual of its own.
+ */
+function renderRepairs(say, artifact) {
+  say(`## Repeated command failures  (candidate CLAUDE.md facts; separate, not in headline)`);
+  if (artifact === null) { say(`repairs.json missing — artifacts are from an auditor older than 0.3.0; re-run \`run\``); say(); return; }
+  const rows = artifact.repairs ?? [];
+  const blocked = artifact.blocked ?? [];
+  say(`blocked by a hook, by project (the hook's reason, values masked):`);
+  if (!blocked.length) say(`  none seen in 2+ sessions of one project`);
+  for (const b of blocked.slice(0, 10)) {
+    say(`  ${pad(proj(b.project), 22)} ${pad(b.tool, 6)} ${pad(b.hook, 28)} ${pad(b.reason, 46)} ${lpad(b.sessions, 3)} sess ${lpad(b.calls, 3)}×  cost ${K(b.estWasteTokens)} ${usd(b.wasteUsd)}`);
+  }
+  say(`spelling that failed, and the spelling that later worked:`);
+  if (!rows.length) { say(`  none seen in 2+ sessions of one project`); say(); return; }
+  for (const r of rows.slice(0, 10)) {
+    const fix = r.fix ? `→ ${r.fix} (${r.fixSessions} sess, ${r.status})` : `→ no fix seen`;
+    const worked = r.workedSessions ? `  ran OK in ${r.workedSessions} sess` : '';
+    say(`  ${pad(proj(r.project), 22)} ${pad(r.form, 26)} ${pad(r.errorClass, 17)} ${lpad(r.sessions, 3)} sess ${lpad(r.failures, 3)}×  ${fix}  cost ${K(r.estWasteTokens)} ${usd(r.wasteUsd)}${worked}`);
+  }
+  say(`session ids per row: repairs.json → repairs[].sessionIds / blocked[].sessionIds (first 5)`);
+  say();
+}
+
+/**
+ * What the harness loads into every session on its own, and what of it the
+ * sessions used. Carry cost = written once, then read on every later turn.
+ */
+function renderInventory(say, inv, minSessions) {
+  say(`## Harness inventory  (resident context; separate, not in headline)`);
+  if (inv === null) { say(`inventory.json missing — artifacts are from an auditor older than 0.3.0; re-run \`run\``); say(); return; }
+  say(`${pad('source', 11)} ${lpad('sess', 5)}  ${lpad('avg/sess', 9)}  ${lpad('carry', 7)}  ${lpad('usd', 9)}`);
+  for (const [kind, v] of Object.entries(inv.sources ?? {})) {
+    if (!v.sessions) continue;
+    say(`${pad(kind, 11)} ${lpad(v.sessions, 5)}  ${lpad(`${(v.avgBytes / 1024).toFixed(1)}KB`, 9)}  ${lpad(K(v.carryTokens), 7)}  ${lpad(usd(v.carryUsd), 9)}`);
+  }
+  say(`NOT in the log: system prompt, and full schemas of eagerly loaded tools (Read, Bash, non-deferred MCP) — a floor`);
+  const top = (p) => Object.entries(p ?? {}).sort((a, b) => b[1].listed - a[1].listed).slice(0, 3)
+    .map(([name, x]) => `${proj(name)}(${x.used}/${x.listed})`).join(' ');
+  const items = inv.items ?? [];
+  const unused = items.filter((i) => i.sessionsUsed === 0 && i.sessionsListed >= minSessions).slice(0, 12);
+  say(`unused — listed in ${minSessions}+ sessions, used in none (by carry cost):`);
+  if (!unused.length) say(`  none`);
+  for (const i of unused) {
+    const tools = i.kind === 'mcp-server' ? ` tools ${i.toolsUsed}/${i.toolsListed}` : '';
+    say(`  ${pad(i.kind, 10)} ${pad(i.name, 30)} listed ${lpad(i.sessionsListed, 4)}  avg ${lpad(i.avgBytes, 6)}B  carry ${lpad(K(i.carryTokens), 6)} ${lpad(usd(i.carryUsd), 8)}${tools}  ${top(i.projects)}`);
+  }
+  const rare = items.filter((i) => i.sessionsUsed > 0 && i.sessionsListed >= 10 && i.sessionsUsed / i.sessionsListed < 0.1)
+    .sort((a, b) => b.unusedCarryTokens - a.unusedCarryTokens).slice(0, 6);
+  if (rare.length) say(`rarely used — under 10% of the sessions that list it:`);
+  for (const i of rare) {
+    say(`  ${pad(i.kind, 10)} ${pad(i.name, 30)} used ${lpad(i.sessionsUsed, 3)}/${lpad(i.sessionsListed, 4)}  unused carry ${lpad(K(i.unusedCarryTokens), 6)} ${lpad(usd(i.unusedCarryUsd), 8)}  ${top(i.projects)}`);
+  }
+  const memory = items.filter((i) => i.kind === 'memory').sort((a, b) => b.carryTokens - a.carryTokens).slice(0, 5);
+  if (memory.length) say(`memory files by carry cost (always read; the question is size):`);
+  for (const i of memory) say(`  ${pad(i.name, 52)} ${lpad(i.sessionsListed, 4)} sess  avg ${lpad(i.avgBytes, 6)}B  carry ${lpad(K(i.carryTokens), 6)} ${lpad(usd(i.carryUsd), 8)}`);
+  say(`(project column: name(used/listed sessions), top 3)`);
 }

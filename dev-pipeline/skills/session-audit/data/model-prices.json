@@ -1,31 +1,34 @@
 {
   "description": "Anthropic model prices and cache cost multipliers used by the session-efficiency auditor. Data only: no code lives here, and nothing in this file is derived at runtime.",
   "unit": "USD per million tokens",
-  "source": "Anthropic first-party API list prices (platform.claude.com/docs/en/pricing)",
-  "updated": "2026-08-21",
+  "source": "Anthropic first-party API list prices (platform.claude.com/docs/en/about-claude/pricing)",
+  "updated": "2026-11-17",
   "consumers": {
-    "src/pricing.js": "models -> per-session USD conversion of estWasteTokens",
+    "src/pricing.js": "models -> per-session USD conversion of estWasteTokens; models[*].cacheRead -> per-session cache-read multiplier",
     "src/rules.js": "cacheMultipliers -> the PRICE constant behind the waste model"
   },
 
   "models": {
+    "claude-fable-5-2": { "input": 8, "output": 40, "cacheRead": 0.025 },
+    "claude-mythos-5-2": { "input": 8, "output": 40, "cacheRead": 0.025 },
+    "claude-fable-5-1": { "input": 10, "output": 50, "cacheRead": 0.025 },
+    "claude-mythos-5-1": { "input": 10, "output": 50, "cacheRead": 0.025 },
     "claude-fable-5": { "input": 10, "output": 50 },
     "claude-mythos-5": { "input": 10, "output": 50 },
+    "claude-opus-5-5": { "input": 4, "output": 20, "cacheRead": 0.05 },
     "claude-opus-5": { "input": 5, "output": 25 },
     "claude-opus-4-8": { "input": 5, "output": 25 },
     "claude-opus-4-7": { "input": 5, "output": 25 },
     "claude-opus-4-6": { "input": 5, "output": 25 },
-    "claude-sonnet-5": {
-      "input": 3,
-      "output": 15,
-      "intro": { "input": 2, "output": 10, "until": "2026-08-31" }
-    },
+    "claude-sonnet-5-5": { "input": 2, "output": 10, "cacheRead": 0.05 },
+    "claude-sonnet-5": { "input": 2, "output": 10 },
     "claude-sonnet-4-6": { "input": 3, "output": 15 },
+    "claude-haiku-5-5": { "input": 0.1, "output": 0.5 },
     "claude-haiku-4-5": { "input": 1, "output": 5 }
   },
 
   "cacheMultipliers": {
-    "description": "Relative cost per input token. A cached prefix read costs 0.1x; a prefix that must be rewritten costs 1.25x. The gap between them is what every cache-waste rule prices.",
+    "description": "Relative cost per input token. A cached prefix read costs 0.1x by default; a prefix that must be rewritten costs 1.25x. The gap between them is what every cache-waste rule prices. A model with cheaper cache hits sets its own `cacheRead` in `models` (Opus and Sonnet 5.5: 0.05x; Fable and Mythos 5.1 and 5.2: 0.025x); src/pricing.js blends it per session by turns.",
     "input": 1,
     "read": 0.1,
     "write": 1.25,
@@ -42,7 +45,18 @@
 
     "fastMode": {
       "note": "Claude Opus 5 / Opus 4.8 with speed=fast are billed at a premium. Session logs record the model id but not the speed parameter, so a fast-mode turn is indistinguishable from a standard one and is priced at the standard rate. Dollar figures are therefore a floor on any workload that used fast mode.",
-      "claude-opus-5": { "input": 10, "output": 50 }
+      "claude-opus-5": { "input": 10, "output": 50 },
+      "claude-opus-5-5": { "input": 8, "output": 40 },
+      "claude-fable-5-2": { "input": 16, "output": 80 }
+    },
+
+    "sonnet5StandardPrice": {
+      "note": "Claude Sonnet 5 launched at $2/$10 as an introductory price through 2026-08-31. The pricing page (note 3) now says $2/$10 is the standard price and the increase to $3/$15 will not occur, so `models` carries no `intro` block for it."
+    },
+
+    "haiku55LongPrompt": {
+      "note": "Claude Haiku 5.5 bills a request whose prompt is over 100,000 tokens at the higher rate below (cache read $0.05). `models` carries only the lower tier: the waste model does not price per request, so Haiku 5.5 dollar figures are a floor.",
+      "claude-haiku-5-5": { "input": 0.5, "output": 2.5 }
     },
 
     "unpricedModels": {
