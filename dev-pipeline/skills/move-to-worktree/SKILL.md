@@ -26,9 +26,14 @@ No arguments — it operates on the branch currently checked out. The script:
    exactly the state `/start-task` leaves behind. Also hard-stops unless
    `.worktrees/` is **gitignored**: the worktree is nested inside the repo, so an
    unignored one gets staged by any `git add -A` as an embedded gitlink, committing
-   this lane's HEAD onto another branch. Remedy is one line in `.gitignore`; the
-   script never edits it for you.
-2. Fetches `origin/<branch>` so the behind-check reflects reality, then pushes any
+   this lane's HEAD onto another branch. The rule must be on the **default
+   branch**, because the primary checkout returns to it: the script checks again
+   after that checkout and returns to the task branch if the rule is missing.
+   Remedy is one line in `.gitignore` on the default branch (or in
+   `.git/info/exclude` for a local-only rule); the script never edits it for you.
+2. Fetches `origin/<branch>` so the behind-check reflects reality (and hard-stops
+   when origin answers but no longer has the branch — for a merged PR, use
+   `/finish-worktree`), then pushes any
    local-only commits and checks out the default branch (this must happen *before*
    the worktree is created — git refuses to check out a branch in two places).
 3. `git worktree add .worktrees/<issue#> <branch>` — nested inside the repo root,

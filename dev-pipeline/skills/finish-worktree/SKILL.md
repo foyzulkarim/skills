@@ -15,7 +15,7 @@ remote branch deletion is an additional safety check, not proof of merge by itse
 ## Run (1 bash call)
 
 ```bash
-bash {base_directory}/finish-worktree.sh <issue-number>
+bash {base_directory}/finish-worktree.sh <issue-number> [--remove-ignored]
 ```
 
 The script:
@@ -36,6 +36,13 @@ The script:
 
 Non-zero exit → hard-stop, print stderr verbatim.
 
+**Ignored files.** The dirty check does not see ignored files (`.env`, build
+output), and `git worktree remove` deletes them. The script stops before any
+change and lists them on stderr (error "has ignored files"). When you see that
+list, show it to the developer verbatim and ask for confirmation to delete them.
+Only after a yes, run again with `--remove-ignored`. Never add the option on the
+first run or without a yes.
+
 ## Report
 
 What was removed (worktree path, branch), then the standing post-merge hygiene
@@ -47,5 +54,6 @@ pushed/shared lane, merge the default branch rather than rewriting its history.
 ## You Must NOT
 
 - Use `git worktree remove --force` or otherwise discard uncommitted work — surface it and stop.
+- Pass `--remove-ignored` before the developer has confirmed the list of ignored files.
 - Delete the branch when any merge guard fails.
 - Archive the issue yourself unless asked — remind, don't perform.
