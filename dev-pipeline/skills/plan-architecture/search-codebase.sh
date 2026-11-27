@@ -55,6 +55,23 @@ KEYWORDS=("$@")
 
 SEARCH_DIR="$(cd "${SEARCH_DIR:-.}" && pwd)"
 
+# ── Sensitive files (never searched) ─────────────────────────────────────────
+# Content search must not print secrets. Defined once, used by every grep -r call.
+# Bracket pairs make the file name patterns case-insensitive: BSD and GNU grep
+# --exclude are case-sensitive, so "Secrets.yml" needs [Ss][Ee][Cc][Rr][Ee][Tt].
+# Same name patterns as the commit skill: secret, credential, token, password.
+SENSITIVE_EXCLUDES=(
+  --exclude='.[Ee][Nn][Vv]*'
+  --exclude='.[Nn][Pp][Mm][Rr][Cc]'
+  --exclude='*.[Pp][Ee][Mm]'
+  --exclude='*.[Kk][Ee][Yy]'
+  --exclude='[Ii][Dd]_[Rr][Ss][Aa]*'
+  --exclude='*[Ss][Ee][Cc][Rr][Ee][Tt]*'
+  --exclude='*[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]*'
+  --exclude='*[Tt][Oo][Kk][Ee][Nn]*'
+  --exclude='*[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]*'
+)
+
 # ── Temp files for accumulating results ─────────────────────────────────────
 tmp_name_matcher=$(mktemp)
 tmp_content_matcher=$(mktemp)
@@ -87,12 +104,12 @@ search_keyword() {
   find "$search_dir" \( -path "*/node_modules" -o -path "*/.git" -o -path "*/__pycache__" -o -path "*/vendor" -o -path "*/dist" -o -path "*/build" -o -path "*/target" \) -prune -o \( -name "*${kw}*" -type f \) -print 2>/dev/null | head -"$MAX_RESULTS" >> "$tmp_name_matcher"
 
   if [[ "$MAX_MATCHES" == "0" ]]; then
-    grep -rn --line-buffered "$kw" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=target "$search_dir" 2>/dev/null | head -"$MAX_RESULTS" >> "$tmp_content_matcher"
+    grep -rn --line-buffered "$kw" "${SENSITIVE_EXCLUDES[@]}" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=target "$search_dir" 2>/dev/null | head -"$MAX_RESULTS" >> "$tmp_content_matcher" || true
   else
-    grep -rn -m "$MAX_MATCHES" "$kw" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=target "$search_dir" 2>/dev/null >> "$tmp_content_matcher"
+    grep -rn -m "$MAX_MATCHES" "$kw" "${SENSITIVE_EXCLUDES[@]}" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=target "$search_dir" 2>/dev/null >> "$tmp_content_matcher" || true
     # Count-only pass to detect files where matches were capped; avoids re-reading content
     local file_counts
-    file_counts=$(grep -rc "$kw" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=target "$search_dir" 2>/dev/null || true)
+    file_counts=$(grep -rc "$kw" "${SENSITIVE_EXCLUDES[@]}" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=vendor --exclude-dir=dist --exclude-dir=build --exclude-dir=target "$search_dir" 2>/dev/null || true)
     while IFS=: read -r file count; do
       [[ -z "$file" || -z "$count" ]] && continue
       [[ "$count" =~ ^[0-9]+$ ]] || continue

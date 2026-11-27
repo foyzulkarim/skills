@@ -1,11 +1,11 @@
 # Architecture: [Feature / System Name]
 
 > **Date:** [today's date]
-> **Issue:** #[N] _(omit this row entirely when there is no linked issue — never `#none` or empty)_
+> **Issue:** [#123 for a GitHub issue, XYZ-123 for a Jira key] _(omit this row entirely when there is no linked issue — never `#none` or empty)_
 > **Phase:** 2 of 5 (System Architecture)
 > **Requirements source:** [path to REQ-*.md, or "Standalone brief — see Inferred Requirements"]
-> **Tasks:** TASKS-<N>-<slug>.md _(use `TASKS-<slug>.md` when there is no linked issue — never omit this row; it is how implement and review resolve the task specs)_
-> **Type:** [feature | refactor | migration | infrastructure]
+> **Tasks:** specs/tasks/TASKS-<N>-<slug>.md _(use `specs/tasks/TASKS-<slug>.md` when there is no linked issue — never omit this row; it is how implement and review resolve the task specs)_
+> **Type:** [feature | bugfix | refactor | migration | infrastructure]
 
 ## Architecture Summary
 

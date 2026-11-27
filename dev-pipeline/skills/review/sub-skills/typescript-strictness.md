@@ -13,6 +13,8 @@ _Read `_protocol.md` first — including the 2-Level Tracing Protocol._
 - 💭 Low: Minor typing improvement, stricter typing opportunity
 - ⚠️ Manual: Cannot verify from code — developer must check TypeScript compiler output
 
+**This check owns `any` and non-null `!`.** The code-quality check does not flag them.
+
 ## Focus Areas
 
 - `any` usage — is it lazy or necessary? Check if proper types exist in the ecosystem

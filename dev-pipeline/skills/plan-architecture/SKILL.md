@@ -13,7 +13,7 @@ Think of Phase 2 as the **sprint-planning task-estimation step**: by the end, th
 
 **Ownership: true collaboration.** You propose, stress-test, walk the code, and challenge the design; the developer makes every architectural decision.
 
-**Skip this skill** (go straight to generate-tasks) for bugfixes that don't touch the design, or work under ~half a day.
+**Skip this skill** (go straight to generate-tasks; with a bugfix REQ, `/generate-tasks from: specs/requirements/REQ-<N>-<slug>.md`) for bugfixes that don't touch the design, or work under ~half a day.
 
 ## Context Gathering
 
@@ -37,7 +37,7 @@ Extract: which files match, which directories they cluster in, unexpected cross-
 
 **Keyword selection:** 3–6 noun phrases from the brief or REQ — module names, entity names, file-name fragments, domain words (`auth`, `UserService`, `migration`). Avoid verbs (`add`, `fix`) and generic terms (`file`, `utils`). Calibrate: **>100 content matches** → drop the most generic term and re-run; **<5 files** → add a broader synonym or parent module name. After two attempts, one targeted `Glob` on the suspected directory is the last resort — do not iterate further.
 
-**Step 3 — Targeted Read (exception, not default).** `Read` a file **only** when it appeared in search results and its 3-line preview signals a pattern you need, or you need the exact definition of a symbol found there. Never read speculatively, and never read files that appear in the tree but not in search results — if they were relevant, your keywords would have found them. Instead of speculative reads: "how does auth work?" → re-run the search with `auth`; "find callers of `parseConfig`" → one targeted `Grep`.
+**Step 3 — Targeted Read (exception, not default).** In Context Gathering: `Read` a file **only** when it appeared in search results and its 3-line preview signals a pattern you need, or you need the exact definition of a symbol found there. Never read speculatively, and never read files that appear in the tree but not in search results — if they were relevant, your keywords would have found them. Instead of speculative reads: "how does auth work?" → re-run the search with `auth`; "find callers of `parseConfig`" → one targeted `Grep`.
 
 ## Two Input Modes
 
@@ -59,7 +59,7 @@ Tell the developer up front which scenario you think this is, so they can correc
 
 ### Phase A: Context Grounding (1–2 exchanges)
 
-Read the REQ or brief, CLAUDE.md, and survey relevant existing code (via Context Gathering above). Then summarize back: what you understood, which existing pieces are in play, and any obvious constraints (existing patterns, tech stack, public APIs that can't change). Ask the developer to confirm or correct before moving on.
+Read the REQ or brief, `specs/context/<N>.md` when it exists (the ticket text that `/start-task` wrote), CLAUDE.md, and survey relevant existing code (via Context Gathering above). Then summarize back: what you understood, which existing pieces are in play, and any obvious constraints (existing patterns, tech stack, public APIs that can't change). Ask the developer to confirm or correct before moving on.
 
 ### Phase B: High-Level Structure (2–3 exchanges)
 
@@ -80,7 +80,7 @@ Drill into what downstream skills need:
 
 ### Phase D2: Change Footprint Walk (2–4 exchanges)
 
-The sprint-planning estimation step. **For brownfield work this is the most valuable phase — do not skip it.** Run one targeted `search-codebase.sh` call with the affected module names to get the area map (same read discipline as Context Gathering), then walk the code with the developer:
+The sprint-planning estimation step. **For brownfield work this is the most valuable phase — do not skip it.** Run one targeted `search-codebase.sh` call with the affected module names to get the area map, then walk the code with the developer. **Phase D2 read rule:** the Context Gathering read limit does not apply here. `Read` each Modified and Deleted file, the existing file to mirror for each New file, and the project manifest (`package.json`, `pyproject.toml`, …). For Touched-but-not-changed files, run one `Grep` for the call sites — no full read.
 
 1. **New files/modules** — what gets created, where, following which existing pattern.
 2. **Modified files/modules** — for each, *what changes* in one line ("add `verifyTOTP` method", "wire the new middleware into the auth chain").
@@ -119,19 +119,21 @@ Present the architectural decisions as a numbered list: decision, alternatives, 
 
 ## Output Naming
 
-The architecture document is saved as `ARCH-<N>-<slug>.md`, where `<N>` is the issue number
+The architecture document is saved as `ARCH-<N>-<slug>.md`, where `<N>` identifies the issue
 this ARCH belongs to and `<slug>` is a short hyphenated identifier — plus a
-`> **Issue:** #N` row in the artifact's header.
+`> **Issue:**` row in the artifact's header. `<N>` is the GitHub issue number (`123`) or the Jira key as Jira writes it (`XYZ-123`).
+The `Issue:` row is `> **Issue:** #123` for a GitHub issue and `> **Issue:** XYZ-123` for a
+Jira key (no `#`).
 
 **Determining `<N>`:** the issue this ARCH belongs to — from the linked REQ's own `Issue:`
-row (Mode A), the task the user named, a linked GitHub issue, or `specs/context/<N>.md` if
+row (Mode A), the task the user named, a linked GitHub issue or Jira ticket, or `specs/context/<N>.md` if
 one exists for this conversation.
 
 **Determining `<slug>`:**
 - If the current branch matches `{type}/<N>/<slug>` (a task branch **for this same issue**),
   reuse that `<slug>` verbatim — do not re-derive it.
 - Otherwise (no task branch, or a task branch for a *different* issue), derive a fresh slug
-  using the **SLUG** rule in `start-task/SKILL.md`. `<N>` and the `Issue:` row still carry this
+  from the title with the **SLUG** rule: lower-case; drop articles, prepositions, and helper verbs; keep the core action verb + object nouns; 2–4 words; hyphenated; only `[a-z0-9-]`. `<N>` and the `Issue:` row still carry this
   ARCH's own issue number in that case — never the branch's.
 
 **No issue number at all:** fall back to `ARCH-<slug>.md` with a freshly derived slug, and
@@ -168,7 +170,7 @@ Produce the artifact only when **all** of these are true:
 
 - Another senior developer could implement this from the document alone.
 - Every key decision has a rationale and (Mode A) a REQ-ID it satisfies.
-- Brownfield: the Change Footprint has real paths and real "what changes here" notes, read back to the developer. Greenfield: planned modules and forward-looking impacts captured.
+- Brownfield: the Change Footprint has real paths and real "what changes here" notes, read back to the developer; each Modified or Deleted file was read in Phase D2. Greenfield: planned modules and forward-looking impacts captured.
 - Areas of Impact filled in with risk-per-area, contract changes, and cross-cutting ripples.
 - Cross-cutting concerns addressed (errors, logging, auth, perf, security, rollout).
 - Stress-tested forward (≥2 runtime scenarios) and — brownfield — backward (regression risk for medium/high-risk areas).

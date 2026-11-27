@@ -2,18 +2,22 @@
 
 _Read `_protocol.md` first._
 
-**Scope:** route handlers, middleware, auth logic, validation code, config files, dependency manifests.
+**Scope:** route handlers, middleware, auth logic, validation code, config files, dependency manifests, files with raw SQL or ORM queries, logging calls, error handlers.
 **Report section title:** `Security`
 
 ## Severity Calibration
 
 - 🔴 Critical: SQL injection, XSS, exposed credentials, auth bypass, data loss risk
-- 🟠 High: Missing auth check, CORS misconfiguration, rate limiting gap on sensitive route
-- 🟡 Medium: Sensitive data in logs, missing security header, overly permissive input
+- 🟠 High: Missing auth check, CORS misconfiguration, rate limiting gap on sensitive route, request input not validated before use, internal details or sensitive data in an error response
+- 🟡 Medium: Sensitive data in logs, missing security header
 - 💭 Low: Minor hardening opportunity, defense-in-depth suggestion
 - ⚠️ Manual: Cannot verify from code — developer must test manually (e.g., pen test a flow)
 
 For Critical and High findings, briefly explain the attack vector.
+
+**This check owns** query injection (SQL/ORM), request input validation, sensitive data in logs and error responses, hardcoded secrets, CORS, security headers, cookie flags, and rate limits. The database-patterns, express-patterns, error-handling, and config-dependencies checks do not flag them.
+
+**Owned by other checks — do not flag them here:** auth middleware order (express-patterns); a vulnerable dependency version (config-dependencies).
 
 ## Focus Areas
 
@@ -21,7 +25,7 @@ For Critical and High findings, briefly explain the attack vector.
 
 - Every Express route (or equivalent) has authentication middleware applied
 - Authorization checks exist where needed (role-based, ownership checks)
-- No auth bypass paths (e.g., middleware ordering issues, missing middleware on specific routes)
+- No auth bypass paths (e.g., missing middleware on specific routes)
 - JWT/token handling: expiry enforced, rotation strategy present, secure storage guidance
 
 ### Input Validation & Injection
@@ -57,7 +61,7 @@ For Critical and High findings, briefly explain the attack vector.
 
 ### OWASP Top 10 Compliance
 
-Check for patterns matching: Broken Access Control, Cryptographic Failures, Injection, Insecure Design, Security Misconfiguration, Vulnerable Components, Authentication Failures, Software Integrity Failures, Security Logging Failures, SSRF.
+Check for patterns matching: Broken Access Control, Cryptographic Failures, Injection, Insecure Design, Security Misconfiguration, Authentication Failures, Software Integrity Failures, Security Logging Failures, SSRF.
 
 ## Check-Specific Rules
 

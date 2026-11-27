@@ -13,6 +13,8 @@ _Read `_protocol.md` first._
 - 💭 Low: Naming inconsistency, minor structural improvement
 - ⚠️ Manual: Cannot verify from code — developer must check manually
 
+**This check owns test presence, test names, and assertion quality.** The code-quality check does not flag them. **Owned by other checks — do not flag them here:** in pipeline mode, a weak assertion in a test that proves a REQ criterion (requirement-coverage).
+
 ## Focus Areas
 
 - Presence of unit tests for new/modified production code
@@ -20,8 +22,9 @@ _Read `_protocol.md` first._
 - Error and exception scenario testing (what happens when things go wrong)
 - Test isolation and independence (no shared mutable state, no order dependencies)
 - Test names clearly describe the behavior being tested (not the implementation)
+- Tests use the public interface, not internal helpers
 - Arrange-Act-Assert pattern followed
-- Mock appropriateness — mock at boundaries (external services, DB), not the thing being tested
+- Mock appropriateness — mock at boundaries (external services, DB), not the thing being tested; assert outcomes, not the order of mock calls
 - No flaky patterns (hardcoded timeouts, race conditions, external network dependencies)
 - Assertions are specific, not just "expect result to exist" or `expect(true).toBe(true)`
 - Regression test coverage for bug fixes — is there a test that would have caught the original bug?

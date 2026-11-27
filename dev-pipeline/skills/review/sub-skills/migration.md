@@ -7,11 +7,15 @@ _Read `_protocol.md` first._
 
 ## Severity Calibration
 
-- 🔴 Critical: Destructive DB migration (DROP column/table) without a data migration plan, removed required API field breaking existing clients
-- 🟠 High: API response shape changed without versioning, breaking change to a shared library with multiple consumers
+- 🔴 Critical: Destructive DB migration (DROP column/table) without a data migration plan, removed required API field breaking existing clients, breaking change with no migration guide
+- 🟠 High: API response shape changed without versioning, breaking change to a shared library with multiple consumers, removed public API (endpoint or export) with no deprecation notice, edit to a migration file that exists on the default branch
 - 🟡 Medium: Env var removed without migration path, URL/route changed that may break bookmarks/clients
-- 💭 Low: Deprecation notice missing for removed functionality, minor backward compat opportunity
+- 💭 Low: Minor backward compat opportunity
 - ⚠️ Manual: Cannot verify from code — developer must check all consumers manually (e.g., other services, mobile clients)
+
+**This check owns deprecation notices for removed public API, migration guides for breaking changes, destructive DB migrations, and removed or renamed env vars.** The documentation, database-patterns, and config-dependencies checks do not flag them.
+
+**Owned by other checks — do not flag them here:** new env vars in all environments (config-dependencies).
 
 For each finding, assess: **who is affected, how many consumers, and is there a migration path?**
 
@@ -33,6 +37,7 @@ For each finding, assess: **who is affected, how many consumers, and is there a 
 - Missing rollback strategy: how do you un-apply this migration if it causes issues in production?
 - Adding a `NOT NULL` column to an existing table without a default or a backfill migration
 - Index removal that other queries may depend on
+- An edit to a migration file that exists on the default branch — it can already be applied in shared environments; add a new migration instead
 
 ### Breaking Changes to Shared Libraries / Packages
 
@@ -48,7 +53,6 @@ For each finding, assess: **who is affected, how many consumers, and is there a 
 
 ### Environment Variable Changes
 
-- New required env vars: are all environments (staging, prod, CI) updated?
 - Removed env vars: do any services still reference the old var?
 - Renamed env vars: is there a migration path for existing deployments?
 

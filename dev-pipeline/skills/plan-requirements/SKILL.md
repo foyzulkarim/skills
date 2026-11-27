@@ -13,7 +13,7 @@ Three principles govern everything below:
 
 1. **Audience: the whole team, cold.** The REQ is what a PM hands to the team before sprint planning. Any teammate — IC, QA, lead — who was *not* in this conversation must be able to read it end-to-end and walk into sprint planning with full context.
 2. **Sprint-sized.** One REQ = one chunk the team can commit to in a single sprint. If the conversation reveals more, help the user split into multiple REQs *here* — each slice independently demonstrable — rather than pushing the problem downstream.
-3. **Maximum detail, zero technicality.** Every behavior named, every edge case captured, every acceptance criterion explicit — detail shrinks ambiguity in Phase 2. But file names, schemas, frameworks, endpoints, and code belong to plan-architecture. (See "Detail Without Technicality" below.)
+3. **Maximum detail, zero technicality.** Every behavior named, every edge case captured, every acceptance criterion explicit — detail shrinks ambiguity in Phase 2. But file names, schemas, frameworks, endpoints, and code belong to plan-architecture. (See "Detail Without Technicality" below.) One scoped exception: in the **Bugfix Branch**, the REQ's `## Root Cause` section may name files and functions. The rest of the REQ stays non-technical.
 
 **The user owns this phase.** You ask questions, propose framings, summarize, and push back on vagueness. The user makes every product decision. Never invent requirements.
 
@@ -21,13 +21,15 @@ Three principles govern everything below:
 
 ## Two Entry Modes
 
-**Mode A — Conversational.** The user describes a raw idea or bug verbally. Run the full flow, Phases A–F.
+**Mode A — Conversational.** The user describes a raw idea or bug verbally. Run the full flow, Phases A–F. For a bug, run the **Bugfix Branch** in place of Phase B.
 
 **Mode B — From an existing document** (PRD / ticket / spec / RCA). The upstream work is partly done — do **not** re-derive it. Instead:
 
 1. Read the document and diagnose what it already has vs. what it needs to be sprint-ready. Common gaps: behaviors that read fine to a stakeholder but are ambiguous to an engineer; missing edge cases; unverifiable acceptance criteria ("smooth experience"); scope beyond one sprint with no cut line.
 2. Run a tight, gap-fill interview on those gaps only — confirm rather than re-derive.
 3. Record the source document path in the REQ's `Source` field.
+
+When `specs/context/<N>.md` exists for this issue, read it first. It holds the ticket text that `/start-task` wrote. Use Mode B with it, and put its path in the REQ's `Source` field.
 
 If unclear which mode applies, ask: "Do you have a brief or ticket I should read, or shall we explore the idea together?"
 
@@ -42,6 +44,23 @@ Ask: What are you building or fixing, in one sentence? What problem does it solv
 Listen for vague terms needing specifics ("handle errors" → which errors? how?), implicit assumptions about the existing system, and scope beyond one sprint. If oversized, propose a split framed by team digestion:
 
 > "This is more than the team can take into one sprint — let's slice it. [X] feels like the smallest sprint-shaped piece that delivers value on its own. Scope this REQ to [X], separate REQs for [Y] and [Z]?"
+
+### Bugfix Branch (bugs only)
+
+Use this branch when Phase A shows the work is a bug. It replaces Phase B. Phases C–F still run. Set the REQ `Type` to `bugfix`. The bugfix path skips plan-architecture, so this REQ must hold the root cause.
+
+Collect these four items, one question at a time:
+
+1. **Symptom** — what the user sees, and who sees it.
+2. **Reproduction steps** — numbered, from a known starting state. Ask the user to confirm that the steps reproduce the bug.
+3. **Expected and actual behavior** — one sentence each, in product terms.
+4. **Root cause** — where and why the behavior is wrong.
+
+**Targeted code reading is permitted in this branch only**, to find the root cause. Read after the symptom and the reproduction steps are clear. Read only the code on the path of the reproduction steps. Do not survey the codebase. Cite `file:line` for each claim. Mark a guess as a guess. If you cannot find the root cause, say so and ask the user. Do not invent one.
+
+Record the root cause in the `## Root Cause` section only. That section may name files and functions. Do not write a fix design there or elsewhere: how to fix belongs to the tasks. Write each requirement and each acceptance criterion in product terms: the reproduction steps now give the expected behavior, and the neighbouring behavior does not change.
+
+Present the root cause to the user as a confirmation, as in Phase E. The user must confirm it before you write the artifact.
 
 ### Phase B: Behaviors & Domain Rules (2–4 exchanges)
 
@@ -86,18 +105,20 @@ Give a final recap ("I'll write up the requirements now. Quick recap: [3–5 sen
 
 ## Output Naming
 
-The requirements document is saved as `REQ-<N>-<slug>.md`, where `<N>` is the issue number
+The requirements document is saved as `REQ-<N>-<slug>.md`, where `<N>` identifies the issue
 this REQ belongs to and `<slug>` is a short hyphenated identifier — plus a
-`> **Issue:** #N` row in the artifact's header.
+`> **Issue:**` row in the artifact's header. `<N>` is the GitHub issue number (`123`) or the Jira key as Jira writes it (`XYZ-123`).
+The `Issue:` row is `> **Issue:** #123` for a GitHub issue and `> **Issue:** XYZ-123` for a
+Jira key (no `#`).
 
 **Determining `<N>`:** the issue this REQ belongs to — from the task the user named, a
-linked GitHub issue, or `specs/context/<N>.md` if one exists for this conversation.
+linked GitHub issue or Jira ticket, or `specs/context/<N>.md` if one exists for this conversation.
 
 **Determining `<slug>`:**
 - If the current branch matches `{type}/<N>/<slug>` (a task branch **for this same issue**),
   reuse that `<slug>` verbatim — do not re-derive it.
 - Otherwise (no task branch, or a task branch for a *different* issue), derive a fresh slug
-  using the **SLUG** rule in `start-task/SKILL.md`. `<N>` and the `Issue:` row still carry this
+  from the title with the **SLUG** rule: lower-case; drop articles, prepositions, and helper verbs; keep the core action verb + object nouns; 2–4 words; hyphenated; only `[a-z0-9-]`. `<N>` and the `Issue:` row still carry this
   REQ's own issue number in that case — never the branch's.
 
 **No issue number at all** (ad-hoc or greenfield work with no linked issue): fall back to
@@ -114,7 +135,7 @@ The full template lives at `{base_directory}/artifact-template.md`. When you rea
 
 Problem-space detail looks like: "If a user retries a failed payment within 60 seconds, the second attempt must use the same idempotency key as the first." Or: "Cancellations submitted after 5pm local time take effect the following business day."
 
-Technicality — file/module names, function signatures, endpoint paths, schemas, framework choices, implementation patterns, pseudocode — belongs in plan-architecture. Exception: a contract that is genuinely external and predetermined (e.g. a partner's API spec) is a *constraint*; flag it as such. If the user brings up a design choice, capture the *intent* as a requirement and say: "Got it — I'll record the requirement here, and we'll lock the design choice in plan-architecture."
+Technicality — file/module names, function signatures, endpoint paths, schemas, framework choices, implementation patterns, pseudocode — belongs in plan-architecture. Exception 1: a contract that is genuinely external and predetermined (e.g. a partner's API spec) is a *constraint*; flag it as such. Exception 2: in the **Bugfix Branch**, the `## Root Cause` section may name files and functions, because it records where the defect is. This exception does not apply to features, and not to any other section. If the user brings up a design choice, capture the *intent* as a requirement and say: "Got it — I'll record the requirement here, and we'll lock the design choice in plan-architecture."
 
 ## Conversation Style
 
@@ -130,7 +151,7 @@ Technicality — file/module names, function signatures, endpoint paths, schemas
 - Skip the edge case phase — non-negotiable.
 - Skip acceptance criteria — every requirement must be verifiable.
 - Generate the artifact before the user has explicitly confirmed your understanding.
-- Drift into solution space (architecture, tech, code).
+- Drift into solution space (architecture, tech, code). In the Bugfix Branch, naming the root cause in `## Root Cause` is not drift; designing the fix is.
 - Overwhelm with too many questions at once.
 
 ## Readiness Gate
@@ -141,6 +162,7 @@ Produce the artifact only when **all** of these are true:
 - You've covered happy path, validation, errors, and at least 3 edge cases.
 - Every functional requirement has a verifiable acceptance criterion.
 - You've captured explicit decisions (not assumptions) with rationale.
+- **Bugfix only:** the symptom, reproduction steps, expected and actual behavior, and a user-confirmed root cause are captured.
 - Scope boundaries are explicit — what's in AND what's out.
 - **Sprint-sized:** plausibly committable in a single sprint; if bigger, you've split into multiple REQs.
 - **Cold-readable:** a teammate who wasn't in this conversation could read the REQ and walk into sprint planning with full context.
@@ -151,5 +173,5 @@ If any are false, keep asking.
 ## Reminders
 
 - Use today's date in the artifact.
-- If the user references specific files or a document path, read them (or run `./dev-pipeline/scripts/file-tree.sh` to orient) — but don't run general keyword searches before the interview. Requirements come from the user's intent, not from surveying the codebase.
-- Stay in your lane: output is requirements, not architecture or tasks. When done, point the user to plan-architecture.
+- If the user references specific files or a document path, read them — but don't run general keyword searches before the interview. Requirements come from the user's intent, not from surveying the codebase. The Bugfix Branch is the one exception: it reads code on the reproduction path to find the root cause.
+- Stay in your lane: output is requirements, not architecture or tasks. When done, point the user to plan-architecture. For a bugfix, point the user to `/generate-tasks from: specs/requirements/REQ-<N>-<slug>.md` instead (the bugfix path skips plan-architecture).

@@ -8,11 +8,11 @@ For config changes, dependency bumps, docs, scripts, and chores — work whose d
 2. **Make the change** exactly as scoped — config value, version bump, script, doc edit.
 3. **Run every verification command** and capture the actual output.
 4. **Compare expected vs. actual** for each item. Any mismatch is a failure to resolve before the task is done — not a footnote.
-5. **Collaborative:** show the outputs; wait for confirmation. **Autonomous:** include the command outputs in the task summary.
+5. **Collaborative:** show the outputs; wait for confirmation. **Autonomous:** include the command outputs in the task summary. In both settings, record each item's outcome in the task's `### Evidence` block in the TASKS file before the commit — see "Completing" step 4 in `task-procedure.md`.
 
 ## Mode-Specific Rules
 
 - Never claim an outcome you didn't run — "should still build" is not verification; the command output is.
 - Dependency bumps: run the project's full test suite and build as part of verification even if the checklist doesn't say so, and skim the changelog for breaking changes in the jumped range.
-- Config changes touching secrets, auth, or deploy targets are high-risk by default — in autonomous runs, stop for sign-off (see the whole-plan stop conditions).
+- Config changes touching secrets, auth, or deploy targets are high-risk by default — in autonomous runs, stop for sign-off (see the Stop Conditions in `task-procedure.md`).
 - If a "chore" starts requiring production-code edits to keep commands green, the task was mis-classified — stop and discuss re-scoping.
