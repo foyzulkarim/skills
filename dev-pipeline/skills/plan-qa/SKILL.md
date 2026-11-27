@@ -19,14 +19,16 @@ The agent cannot QA "against the requirements" cold — the knowledge of *which 
 
 QA is **independent of review (Phase 5)** — the developer decides the order. Some teams run them side by side, others run review first; either works. Skip QA when the change has no running surface worth driving (a docs change, a script refactor).
 
-**Scenario types are open-ended.** Today's drivers are `browser` (Playwright) and `bash` (HTTP, database, shell); the case format is designed so future scenario types — storybook, performance, accessibility — slot in as new areas with new drivers. Cases are always expressed in human-readable, agent-executable form, never as test code.
+**Scenario types are open-ended.** Today's drivers are `browser` (`qa-browser.mjs`, the CLI bundled with `/execute-qa`) and `bash` (HTTP, database, shell); the case format is designed so future scenario types — storybook, performance, accessibility — slot in as new areas with new drivers. Cases are always expressed in human-readable, agent-executable form, never as test code.
 
 ## Environment Portability
 
 Plans are environment-agnostic; the environment is chosen at run time.
 
 - **Relative URLs only.** Every `[browser]` navigation target is written relative to
-  `$BASE` (e.g. `goto /settings`, never `goto http://localhost:3000/settings`). An
+  the run's base URL — `QA_BASE_URL`, which `/execute-qa` sets from `--env` or
+  `--base`; never set it in the plan (e.g. `goto /settings`, never
+  `goto http://localhost:3000/settings`). An
   absolute URL in a step is a plan error unless the case deliberately targets an
   external surface (a third-party OAuth page, a webhook receiver) — document why.
 - **Tag environment-bound steps.** A `[bash]` step that can only run where the
@@ -36,7 +38,10 @@ Plans are environment-agnostic; the environment is chosen at run time.
   `Guard:` when one exists (an admin API call, a log-tail command for the host).
 - **Identities are per-environment.** The Identities section names accounts
   logically (`qa-member`, `qa-admin`); credentials come from the run's env file,
-  never from the plan.
+  never from the plan. Each identity lists its **Env names** — the variables that
+  hold its secrets (default suggestion: `QA_USER_<ROLE>` and `QA_PASS_<ROLE>`, upper
+  case, `-` → `_`; a token login names its own variable). A step uses a secret only
+  as `env:NAME` with a name from that column (`fill "css=#password" env:QA_PASS_MEMBER`).
 
 **Nothing project-specific is baked into this skill.** Every helper, identity, trap, and command in the plan is either detected from the project or elicited from the developer during the conversation. Examples below are illustrative only — never copy them into a plan verbatim.
 
@@ -74,12 +79,15 @@ Before the conversation:
 1. Confirm you're inside a git repository (`git rev-parse --is-inside-work-tree`).
 2. Detect the default branch (`git remote show origin`, fall back to `git branch -l main master`, fall back to `main`).
 3. Detect the stack from the project's manifest (`package.json`, `pyproject.toml`, `go.mod`, …) and CLAUDE.md. This determines:
-   - **P0** — the automated-suite command (e.g. `npm test`, `pytest`, `go test ./...`) that must be green before any run begins
-   - **Browser driver** — a Playwright-capable tool if the diff touches any UI surface; `curl`-only otherwise
+   - **P0** — the environment check that must be green before any run begins: the dev server (or target base URL) answers, and every env value the plan references resolves. Never make the unit/integration suite a precondition — CI already gates it, and re-running it adds time and tokens without new information.
+   - **Browser driver** — `qa-browser.mjs` (bundled with `/execute-qa`, video always on) if the diff touches any UI surface; `curl`-only otherwise. This is fixed, not a choice: never plan for the Playwright MCP (`mcp__playwright__*`) or another browser driver.
    - **API/state executor** — the shell tools that reach this project's server, database, cache, and queues
-4. Pipeline mode: read the linked REQ, ARCH, and TASKS (resolved from ARCH's `> **Tasks:**` header row; for a pre-5.0.0 ARCH with an embedded `# Tasks` section and no TASKS file, read that section instead). General mode: gather the diff (`gh pr diff` / `git diff {default_branch}...{branch}`) plus the PR/branch description.
+4. Pipeline mode: read the linked REQ, ARCH, and TASKS (resolved from ARCH's `> **Tasks:**` header row; the row gives the full path, `specs/tasks/TASKS-<N>-<slug>.md` — an older row with no directory means `specs/tasks/<file>`; for a pre-5.0.0 ARCH with an embedded `# Tasks` section and no TASKS file, read that section instead). Get the diff for each mode:
+   - Pipeline and bug mode: `git diff {default_branch}...HEAD` (the branch of the work).
+   - General mode: `gh pr diff` / `git diff {default_branch}...{branch}`, plus the PR/branch description.
+   - The Coverage Map file list: the same command with `--name-only`.
 5. Diff > 3000 lines: warn and offer to scope to specific files or areas. > 8000 lines: strongly recommend scoping and suggest batches.
-6. Check `specs/qa/` for an existing sibling plan for the same issue — if found, load it and note what's already covered so the new plan doesn't duplicate it.
+6. Look for an existing plan for the same issue: `specs/qa/QA-<N>-*.md`, never a `QA-RESULTS-*.md` file. If one exists, read it, note what it covers so the new plan does not duplicate it, and ask the developer for a scope word for the new plan (see Output Naming).
 
 ## Conversation Flow
 
@@ -107,9 +115,9 @@ This is where the plan earns its value — extract the knowledge only the develo
   - throttles & caches (rate limits a prior case can exhaust, caches that mask a change)
   - environment resets (what must be cleaned between cases for isolation)
 - **State setup:** which helpers the run needs — seeding a user into a given state, logging in over HTTP, reading current state. Agree on the actual commands for *this* project's stack; name them what the project would name them.
-- **Identities:** which test accounts exist or must be created, and which driver each belongs to.
+- **Identities:** which test accounts exist or must be created, which driver each belongs to, how each signs in, and which env names hold its secrets.
 - **Judgment criteria:** for every qualitative expectation (copy, clarity, actionability), pin down the pass/fail criterion *now* — "what exactly would make you call this message wrong?" The criterion goes into the `[judge]` line; the executing agent judges against it, never against its own taste.
-- **Operator-only actions:** anything the agent genuinely cannot do (entering payment details into a third-party iframe, approving an email on a real inbox, a hardware step). Each becomes a named handoff.
+- **Operator-only actions:** anything the agent genuinely cannot do (entering payment details into a third-party iframe, approving an email on a real inbox, a hardware step). Each becomes an `[operator]` step at the point of the flow where it occurs.
 - **Out of scope:** what's deliberately skipped and why.
 
 ### Phase C: Confirm the Plan (1 exchange)
@@ -118,11 +126,11 @@ Present the final scenario list — case IDs, drivers, operator handoffs, guards
 
 ## Coverage Map
 
-Every file in the diff must appear:
+The plan has a Coverage Map section (template section N+3). Every file in the diff must appear:
 
 | Changed in this PR | Covered by |
 |---|---|
-| `path/to/file.ext` | `QA-NN`, `QA-NN` — one or more case IDs |
+| `path/to/file.ext` | `CASE-NN`, `CASE-NN` — one or more case IDs |
 
 "Touched but not changed" files go to the Regression Smoke section, not here. A changed file with no covering case is a gap: flag it and ask — never silently leave a file uncovered.
 
@@ -143,7 +151,8 @@ Guards come **from Phase B and from the code** — this skill ships none. Illust
 ## Lanes
 
 Parallelism is decided at plan time, not run time. Every case belongs to exactly
-one lane; cases in a lane run sequentially, lanes run in parallel. A plan with a
+one lane; cases in a lane run in sequence; lane 1 runs first, alone; then the
+other lanes run in parallel. A plan with a
 single lane is a serial plan — that is the default and always valid.
 
 Phase A proposes candidate scenarios already grouped into lanes, with the reason
@@ -158,7 +167,7 @@ plan stays single-lane) when they share any of:
 - a throttle, rate limit, or cache one of them can exhaust or poison
 - an environment reset step
 
-Always pinned to lane 1 (the serial lane):
+Always pinned to lane 1 (the serial lane; `execute-qa`'s main agent runs it alone, before the other lanes start):
 
 - every case with an operator handoff (one human, one prompt at a time)
 - every case using log correlation (parallel actions interleave the dev log and
@@ -175,17 +184,22 @@ Each case is a table row in its area section:
 | ID | Req | Driver | Operator | Steps | Expected |
 |---|---|---|---|---|---|
 
-- **ID** — `QA-NN`, sequential within the plan.
+In a table cell, write `\|` for a `|` in a command (a bare `|` ends the cell) and
+`<br>` between two steps or two Expected lines. A command that needs more than one
+line is a helper in Shell Setup; the step calls the helper by its name.
+
+- **ID** — `CASE-NN` (`CASE-01`, `CASE-02`, …), sequential within the plan. The `QA-` prefix is only for the plan file name.
 - **Req** — REQ-ID(s) this case verifies. Omitted in general mode.
 - **Driver** — `bash`, `browser`, or `bash + browser`.
-- **Operator** — `none` (agent runs the case end-to-end) or a precise description of the single human action required. The agent prints it verbatim and waits.
-- **Steps** — one action per line, tagged `[bash]` or `[browser]`. A `[bash]` step is a shell command. A `[browser]` step is a Playwright action: navigate, click, fill, assert visible text, assert an aria attribute, capture a network request. Compound assertions are split — one result per line.
+- **Operator** — `none` (the agent runs the case end-to-end) or the step numbers of the case's `[operator]` steps (`step 3`).
+- **Steps** — one action per line, tagged `[bash]`, `[browser]`, or `[operator]`. A `[bash]` step is a shell command. A `[browser]` step is one `qa-browser.mjs` command line without the `node scripts/qa-browser.mjs` prefix (`goto /settings`, `click "text=Email notifications"`). The commands are: `goto`, `wait-for`, `click`, `fill`, `type`, `press`, `key`, `assert-visible`, `assert-aria`, `assert-url`, `expect-text`, `get-attr`, `count`, `expect-request`, `console-errors`, `network`, `route`, `screenshot`, `new-context`, `save-state`, `mouse-down`, `mouse-move`, `mouse-up`, `drag`, and `eval` (last resort). `case` and `status` are not plan steps: `/execute-qa` runs them. An `[operator]` step is `[operator] <exact instruction>` — one human action, in the words the executor prints (see Operator Handoffs). Never write an MCP tool name (`browser_evaluate`, `browser_run_code`, `browser_handle_dialog`, …) in a step or helper. If a step needs something the CLI cannot do, write that gap down and ask the developer — never switch driver. Compound assertions are split — one result per line. Write the exact text, path, or URL the product must show: the driver matches `text=`, `expect-text`, `assert-url`, and `expect-request` exactly, and a target must match one element. When only a part must match, write "contains" in the step.
 - **Expected** — one observable result per line, every line **falsifiable** and tagged with its verification tier:
   - `[assert]` — machine-verifiable: visible text, `aria-*` value, `role`, HTTP status, JSON key/value, console error, network request URL/method/status, database row count or column value. **The default tier** — use it whenever a mechanical observable exists.
   - `[judge]` — a qualitative property the executing agent judges against an explicit criterion written in the line: `[judge] <property> — pass if <criterion>`. Use only when the property is inherently qualitative (the copy says the *right* thing, an error message is actionable). The criterion is fixed here, at plan time; a `[judge]` line without a written pass/fail criterion is not ready. "Looks right" is not a criterion.
   - `[judge-visual]` — a visual property judged from a screenshot of the rendered
     surface: `[judge-visual] <property> — pass if <criterion>`. The preceding step
-    must capture the screenshot (`screenshot specs/qa/evidence/<case>.png`). Use for
+    must capture the screenshot (`screenshot .qa-screenshots/<plan-stem>/<case>.png`;
+    `<plan-stem>` = the plan file name without `.md`, `<case>` = the case ID). Use for
     layout, emphasis, visual hierarchy, and "is this what the requirement asked
     for" checks that no DOM assert can express. When a design reference exists
     (Figma frame export, mockup), name it in the line — the judgment compares
@@ -195,20 +209,20 @@ Each case is a table row in its area section:
 Illustrative example (a generic settings toggle — derive real cases from the conversation):
 
 ```
-| QA-3 | R7 | bash + browser | none | 1. [browser] Sign in as `qa-member` (login helper, §1)<br>2. [browser] Navigate to `$BASE/settings`<br>3. [browser] Click the switch labeled `Email notifications`<br>4. [bash] Read the stored notification preference for `qa-member` (state reader, §1) | [assert] The switch has `aria-checked="true"`<br>[assert] Stored preference is enabled<br>[assert] No console errors<br>[judge] The confirmation toast tells the user what changed — pass if it names email notifications specifically, fail if it is a generic "Settings saved" |
+| CASE-03 | R7 | bash + browser | none | 1. [browser] `new-context qa-member qa-member` (saved state from the login helper, §1)<br>2. [browser] `goto /settings`<br>3. [browser] `click "css=#email-notifications"`<br>4. [browser] `assert-aria "css=#email-notifications" checked true`<br>5. [bash] `qa_pref qa-member email_notifications` (state reader, §1)<br>6. [browser] `console-errors` | [assert] Step 4 exits 0<br>[assert] Step 5 prints `true`<br>[assert] Step 6 exits 0 (no console errors)<br>[judge] The confirmation toast tells the user what changed — pass if it names email notifications specifically, fail if it is a generic "Settings saved" |
 ```
 
 ## Operator Handoffs
 
-When `Operator` is not `none`, the handoff is **always the final step of the case** — never in the middle. At run time the executing agent prints:
-
-> "**Operator required.** Please complete the following step in the browser, then reply done: [verbatim operator instruction]."
-
-…then stops and waits for the developer's reply, verifies the `Expected` column with the case's driver, and continues. If a case needs an operator action as a *pre-condition*, that's a separate preconditions entry (`P1`, `P2`, …), not an inline handoff.
+A human action is an `[operator] <exact instruction>` step. It can be any step of a case: the steps after it (a screenshot, an assert) run after the developer replies. The instruction text is only in that step — the `Operator` column gives its step number, and the plan's Operator Handoffs section lists case, step, and trigger, not the text. Each case with an `[operator]` step is in lane 1 (one human, one prompt at a time). If a case needs an operator action as a *pre-condition*, that is a separate preconditions entry (`P1`, `P2`, …), not a step.
 
 ## Output Naming
 
-The plan is saved as `specs/qa/QA-<N>-<slug>.md`, following the same naming contract as REQ/ARCH/TASKS: `<N>` is the linked issue number; reuse the branch's `<slug>` when the branch matches `{type}/<N>/<slug>` for the same issue, otherwise derive one via the **SLUG** rule in `start-task/SKILL.md`.
+The plan is saved as `specs/qa/QA-<N>-<slug>.md`, following the same naming contract as REQ/ARCH/TASKS: `<N>` is the GitHub issue number or the Jira key as Jira writes it (`QA-XYZ-123-<slug>.md`); reuse the branch's `<slug>` when the branch matches `{type}/<N>/<slug>` for the same issue, otherwise derive one via the **SLUG** rule in `start-task/SKILL.md`.
+
+**A second plan for the same issue** (Preflight step 6 found one): `QA-<N>-<slug>-<scope>.md`, where `<scope>` is the one or two words the developer gave (`QA-21-billing-refunds.md`). Never overwrite the first plan.
+
+**`Issue:` row form:** `#123` for a GitHub issue, `XYZ-123` (no `#`) for a Jira key.
 
 **No issue number** (general mode from a PR, or ad-hoc work): fall back to `QA-<slug>.md` (or `QA-PR-<number>.md` when only a PR number identifies the work) and **omit the `Issue:` row entirely** — never write it as `#none`, empty, or a placeholder. Omit any `Specs:` link whose target doesn't exist.
 
@@ -224,8 +238,8 @@ The full plan structure lives at `{base_directory}/artifact-template.md`. When y
 - Write an unfalsifiable Expected line — every line is `[assert]` (machine-verifiable) or `[judge]` with an explicit written pass/fail criterion.
 - Downgrade a mechanically observable result to `[judge]` — judgment is for inherently qualitative properties only.
 - Omit a changed file from the Coverage Map without flagging it.
-- Insert an operator handoff mid-case — it is always the final step.
 - Use one identity across two drivers unless the case documents why that is safe.
+- Name a browser driver other than `qa-browser.mjs`, name a Playwright MCP tool, or turn video off in the plan.
 - Leave an elicited trap un-codified as a `Guard:` on the specific step that needs it.
 - Skip the Phase B conversation or write the artifact before the developer confirms the scenario list.
 - Write results into the plan — execution and its verdicts belong to `/execute-qa`.
@@ -238,7 +252,7 @@ Write the artifact only when **all** of these are true:
 - Every case's Expected column is falsifiable: `[assert]` lines machine-verifiable, `[judge]` lines carrying an explicit pass/fail criterion fixed at plan time.
 - Every trap surfaced in Phase B is a `Guard:` on a specific step.
 - Shell helpers and identities are agreed and expressed as real commands for this project.
-- Every unavoidable human action is a named operator handoff, final step of its case.
+- Every unavoidable human action is an `[operator]` step of its case, and the case is in lane 1.
 - No identity and no mutable state appears in more than one lane.
 - The developer has explicitly confirmed the scenario list.
 
@@ -249,4 +263,4 @@ If any are false, keep the conversation going.
 - Use today's date in the plan.
 - Pipeline mode: link the REQ, ARCH, and review report in the header (review may run before, alongside, or after this plan — omit the review link only if no report exists yet). Trace each case's `Req` column to real REQ-IDs.
 - The plan is this skill's deliverable; the results artifact is `/execute-qa`'s.
-- Like the other `specs/` artifacts, QA plans merge with the branch and are retired by `/archive-issue <issue#>` after the PR merges.
+- Like the other `specs/` artifacts, QA plans merge with the branch and are retired by `/archive-issue <N>` — after the merge for a GitHub issue, before the merge on the feature branch for a Jira issue.
