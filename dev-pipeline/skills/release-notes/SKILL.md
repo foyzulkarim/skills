@@ -18,10 +18,26 @@ next semver version and prepend the entry to `CHANGELOG.md` at the project root.
    git describe --tags --abbrev=0 2>/dev/null
    ```
 
-   - If a tag exists, the range is `<tag>..HEAD`, and the tag itself is the version baseline.
+   - If a tag exists, the range is `<tag>..HEAD`, and the tag is the version baseline, after
+     the `CHANGELOG.md` check below.
    - If no tag exists (fresh repo), use the full history and **ask the developer** for the
      current version — do not infer it from any manifest, lockfile, or config file belonging to
-     the project. This skill only reads git; it never inspects a project's toolchain.
+     the project. This skill only reads git; it never inspects a project's toolchain. When
+     `CHANGELOG.md` has a version heading (see the check below), show it in the question:
+     "The top entry of `CHANGELOG.md` is `vX.Y.Z`. What is the current version?"
+
+   **`CHANGELOG.md` check (tag exists).** Read the first `## ` heading of `CHANGELOG.md` at the
+   project root that contains a version (`X.Y.Z`; skip an `Unreleased` heading). If the file
+   does not exist or has no such heading, continue. Compare its version with the tag version,
+   without a leading `v`. If they are not the same, **stop and ask** the developer. Show the
+   tag, the top `CHANGELOG.md` entry, and three choices:
+   - Use the `CHANGELOG.md` version as the baseline. The developer gives the commit where that
+     release starts; the range is `<commit>..HEAD`.
+   - Use the tag as the baseline.
+   - Stop.
+
+   Do not draft before the developer answers. `CHANGELOG.md` is a check, not a baseline: it
+   becomes the baseline only when the developer chooses it.
 
 2. **Collect the commits** in the range:
 
@@ -93,5 +109,8 @@ next semver version and prepend the entry to `CHANGELOG.md` at the project root.
   changed; it does not perform the release.
 - Push anything, or open a PR. The `CHANGELOG.md` edit stays in the working tree.
 - Infer the current version from a project manifest when no tag exists — ask the developer
-  instead. The version baseline is git's, never the toolchain's.
+  instead. The version baseline is git's, never the toolchain's. `CHANGELOG.md` is a check,
+  not a baseline.
+- Draft or write an entry when the tag and the top `CHANGELOG.md` version disagree, before the
+  developer answers.
 - Rewrite, reorder, or delete existing `CHANGELOG.md` entries — only prepend the new one.
