@@ -61,7 +61,7 @@ ISSUE_RAW=$(acli jira workitem view "$KEY" --fields '*all' 2>&1) || {
 }
 
 _jira_field() {
-  echo "$ISSUE_RAW" | grep -m1 "^${1}:" | sed "s/^${1}: *//" || true
+  awk -v prefix="$1:" 'index($0, prefix) == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' <<< "$ISSUE_RAW"
 }
 
 SUMMARY=$(_jira_field "Summary")
@@ -73,15 +73,31 @@ PRIORITY=$(_jira_field "Priority")
 LABELS=$(_jira_field "Labels")
 URL=$(_jira_field "Url")
 
+read_adf() {
+  local field="$1" json
+  shift
+  json=$(acli jira workitem view "$KEY" --fields "$field" --json) || return 1
+  python3 "$SCRIPT_DIR/adf-to-md.py" "$@" <<< "$json"
+}
+
 # Prefer the ADF JSON: the plain-text view drops list and table markup.
 # Fall back to the plain text when python3, the JSON fetch, or the conversion fails.
-DESCRIPTION=$(acli jira workitem view "$KEY" --fields description --json 2>/dev/null \
-  | python3 "$SCRIPT_DIR/adf-to-md.py" 2>/dev/null) || DESCRIPTION=""
-if [[ -z "$DESCRIPTION" ]]; then
-  DESCRIPTION=$(echo "$ISSUE_RAW" | sed -n '/^Description:/,/^[A-Z][a-z]*:/{ /^Description:/d; /^[A-Z][a-z]*:/d; p; }')
-fi
-if [[ -z "$DESCRIPTION" ]]; then
-  DESCRIPTION=$(echo "$ISSUE_RAW" | sed -n '/^Description: /s/^Description: //p')
+if ! DESCRIPTION=$(read_adf description); then
+  echo "Warning: using the plain-text description for ${KEY}." >&2
+  if ! DESCRIPTION=$(awk '
+    /^Description:/ && !found {
+      found = 1
+      sub(/^Description:[[:space:]]*/, "")
+      if (length) print
+      next
+    }
+    found && /^(Key|Summary|Type|Status|Assignee|Reporter|Priority|Labels|Url|URL|Created|Updated|Resolution|Comments):/ { exit }
+    found { print }
+    END { if (!found) exit 1 }
+  ' <<< "$ISSUE_RAW"); then
+    echo "Error: could not read the description for ${KEY}." >&2
+    exit 1
+  fi
 fi
 
 if [[ -z "$SUMMARY" ]]; then
@@ -93,19 +109,23 @@ fi
 # ── Fetch comments ────────────────────────────────────────────────────────────
 # Prefer the ADF JSON: the plain-text comment list drops links, mentions, lists and tables.
 # Fall back to the plain-text list when the JSON fetch or conversion fails.
-COMMENTS=$(acli jira workitem view "$KEY" --fields comment --json 2>/dev/null \
-  | python3 "$SCRIPT_DIR/adf-to-md.py" --comments 2>/dev/null) || COMMENTS=""
-if [[ -z "$COMMENTS" ]]; then
-  COMMENTS_RAW=$(acli jira workitem comment list --key "$KEY" 2>&1) || COMMENTS_RAW=""
-  # A here-string, not a pipe: with `echo | grep -q` under pipefail, a large table
-  # gets SIGPIPE when grep stops at the first match, and the test reads as false.
-  if grep -q "│" <<< "$COMMENTS_RAW"; then
-    COMMENTS=$(echo "$COMMENTS_RAW" | sed 's/\x1b\[[0-9;]*m//g' | awk -F '│' '
+if ! COMMENTS=$(read_adf comment --comments); then
+  echo "Warning: using the plain-text comment list for ${KEY}." >&2
+  COMMENTS_RAW=$(acli jira workitem comment list --key "$KEY") || {
+    echo "Error: could not retrieve comments for ${KEY}." >&2
+    exit 1
+  }
+  # Strip ANSI color sequences before recognizing or reading the table.
+  COMMENTS_RAW=$(sed $'s/\033\\[[0-9;]*m//g' <<< "$COMMENTS_RAW")
+  if grep -qiE '^[[:space:]]*no comments([[:space:]]+found)?[.!]?[[:space:]]*$' <<< "$COMMENTS_RAW"; then
+    COMMENTS=""
+  elif grep -q '│[[:space:]]*ID[[:space:]]*│' <<< "$COMMENTS_RAW"; then
+    COMMENTS=$(awk -F '│' '
       /^│/ && NF >= 4 {
         id = $2; gsub(/^[ \t]+|[ \t]+$/, "", id)
         author = $3; gsub(/^[ \t]+|[ \t]+$/, "", author)
         body = $4; gsub(/^[ \t]+|[ \t]+$/, "", body)
-        if (id == "ID" || id == "") next
+        if (id == "ID") next
         if (id ~ /^[0-9]+$/) {
           if (current_id != "" && current_body != "") {
             print "### " current_author " (ID: " current_id ")"
@@ -116,7 +136,7 @@ if [[ -z "$COMMENTS" ]]; then
           current_id = id
           current_author = author
           current_body = body
-        } else if (current_id != "") {
+        } else if (id == "" && current_id != "") {
           if (body != "") current_body = current_body "\n" body
         }
       }
@@ -128,7 +148,10 @@ if [[ -z "$COMMENTS" ]]; then
           print ""
         }
       }
-    ')
+    ' <<< "$COMMENTS_RAW")
+  else
+    echo "Error: unrecognized Jira comment list for ${KEY}." >&2
+    exit 1
   fi
 fi
 
@@ -143,7 +166,7 @@ emit_context() {
   cat << EOF
 ---
 name: ${KEY}
-description: "${SUMMARY}"
+description: $(yaml_title "$SUMMARY")
 type: task
 source: jira
 ---
@@ -169,6 +192,7 @@ ${DESCRIPTION:-_No description provided._}
 ${COMMENTS:-_No comments._}
 
 ## Notes
+${NOTES_MARKER}
 
 <!-- Add your notes, acceptance criteria, and context here -->
 

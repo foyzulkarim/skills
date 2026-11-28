@@ -104,7 +104,7 @@ emit_context() {
   cat << EOF
 ---
 name: ${ISSUE_NUM}
-description: "${TITLE}"
+description: $(yaml_title "$TITLE")
 type: task
 source: github
 ---
@@ -122,6 +122,7 @@ source: github
 ${BODY:-_No description provided._}
 
 ## Notes
+${NOTES_MARKER}
 
 <!-- Add your notes, acceptance criteria, and context here -->
 

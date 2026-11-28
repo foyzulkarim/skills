@@ -145,20 +145,24 @@ def blocks(nodes):
 
 def comments_main(data):
     """Render `view --fields comment --json` output as one section per comment."""
-    comments = (data.get("fields", {}).get("comment") or {}).get("comments", [])
+    page = data.get("fields", {}).get("comment")
+    if not isinstance(page, dict) or not isinstance(page.get("comments"), list):
+        sys.exit("Jira response has no comment list")
+    comments = page["comments"]
+    if page.get("startAt", 0) or page.get("total", len(comments)) != len(comments):
+        sys.exit("Jira returned a partial comment list")
     out = []
     for c in comments:
         body = c.get("body")
         if not isinstance(body, dict) or body.get("type") != "doc":
-            continue
+            sys.exit("Jira comment has no ADF body")
         text = blocks(body.get("content"))
         if not text.strip():
             continue
         author = c.get("author", {}).get("displayName", "Unknown")
         out.append(f"### {author} (ID: {c.get('id', '')})\n\n{text}\n")
-    if not out:
-        sys.exit(1)
-    print("\n".join(out))
+    if out:
+        print("\n".join(out))
 
 
 def main():
@@ -168,9 +172,13 @@ def main():
         return
     doc = data
     if isinstance(data, dict) and "fields" in data:
-        doc = data["fields"].get("description")
+        if "description" not in data["fields"]:
+            sys.exit("Jira response has no description field")
+        doc = data["fields"]["description"]
+        if doc is None:
+            return
     if not isinstance(doc, dict) or doc.get("type") != "doc":
-        sys.exit(1)
+        sys.exit("Jira description has no ADF document")
     print(blocks(doc.get("content")))
 
 

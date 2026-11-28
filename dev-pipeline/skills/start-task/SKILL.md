@@ -42,7 +42,9 @@ bash {base_directory}/jira-start-task.sh <KEY> --context-only
 The script writes `specs/context/<ID>.md` on the current branch and stops. It
 does not check the working tree, change branch, commit, or push. If the file
 exists, the script replaces it with fresh data but keeps the developer's text
-below `## Notes` (both modes). Non-zero exit → hard-stop,
+below the notes marker in both modes. Keep this marker when editing the file.
+For a legacy file, preserve everything below the first `## Notes` heading.
+If there is no heading, keep the entire previous file under Notes. Non-zero exit → hard-stop,
 print stderr verbatim. Then report:
 
 ```
@@ -119,7 +121,8 @@ bash {base_directory}/jira-start-task.sh <KEY> <TYPE> <SLUG>
 The Jira script fetches the full issue (status, assignee, reporter, priority,
 labels, URL, description, comments) into the context file; it converts the
 description and comments to Markdown with the bundled `adf-to-md.py` when
-`python3` is available.
+`python3` is available. Use the plain-text issue and comment list if conversion fails.
+Stop before writing context if either field cannot be retrieved.
 
 The scripts reject an id, a key, or a type that is not valid before any step
 (GitHub id: digits only; Jira key: as Jira writes it, e.g. `PROJ-42`; type:

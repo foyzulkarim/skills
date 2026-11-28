@@ -10,6 +10,11 @@
 # inline code it replaces). The platform scripts keep what differs per
 # tracker: fetching the issue, mapping its type, and the context-file template.
 
+# Print a YAML single-quoted scalar for a tracker title.
+yaml_title() {
+  printf "'%s'" "$(sed "s/'/''/g" <<< "$1")"
+}
+
 # derive_slug <text> — lowercase, keep [a-z0-9-], words joined by '-', max 60 chars.
 derive_slug() {
   echo "$1" \
@@ -31,7 +36,7 @@ sanitize_slug() {
 # existing refs/remotes/origin/<branch>; "(unknown)" or no value stops the script.
 # No hard-coded 'main': on a 'master' repo it would sync the wrong branch.
 # The same function is in move-to-worktree.sh and finish-worktree.sh (a skill
-# cannot source another skill's file); tests/contracts-d.test.sh keeps them equal.
+# cannot source another skill's file); tests/tracker-git.test.sh checks their shared contract.
 detect_default_branch() {
   local branch
   branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || true)"
@@ -47,57 +52,54 @@ detect_default_branch() {
   echo "$branch"
 }
 
-# write_context_keeping_notes <file> <generator> — write the context file from
-# <generator> (a function that prints the new file on stdout) and keep the
-# developer's notes when <file> already exists.
-#
-# The notes are everything below the LAST "## Notes" line of the existing file
-# (the template ends with that section, so a "## Notes" line inside an issue
-# body is never the one that counts). The new file keeps its own text up to and
-# including its last "## Notes" line; the old notes replace the placeholder
-# below it. A rerun with no edits gives a byte-identical file.
-#
-# An existing file with no "## Notes" line is kept whole, under the new Notes
-# heading, so a hand-written file is never lost. The message goes to stderr.
-# With no existing file this is the same as writing the generator output.
-write_context_keeping_notes() {
-  local file="$1" generator="$2" new merged old_line new_line
-  new="$(mktemp "${TMPDIR:-/tmp}/start-task-ctx.XXXXXX")"
-  merged="$(mktemp "${TMPDIR:-/tmp}/start-task-ctx.XXXXXX")"
-  "$generator" > "$new"
+# The marker separates tracker data from developer-owned text on every refresh.
+NOTES_MARKER='<!-- dev-pipeline:start-task:notes -->'
 
-  if [[ ! -f "$file" ]]; then
-    cat "$new" > "$file"
-    rm -f "$new" "$merged"
-    return 0
-  fi
-
-  new_line="$(grep -n '^## Notes[[:space:]]*$' "$new" | tail -n1 | cut -d: -f1 || true)"
-  old_line="$(grep -n '^## Notes[[:space:]]*$' "$file" | tail -n1 | cut -d: -f1 || true)"
-
-  if [[ -z "$new_line" ]]; then
-    # The template has no Notes section: nothing to merge into.
-    echo "Error: the new context text has no '## Notes' heading; the existing $file is not changed." >&2
-    rm -f "$new" "$merged"
+write_context_keeping_notes() (
+  local file="$1" generator="$2" new old_line new_line
+  if [[ -L "$file" || ( -e "$file" && ! -f "$file" ) ]]; then
+    echo "Error: context destination must be a regular file: $file" >&2
     exit 1
   fi
-
-  head -n "$new_line" "$new" > "$merged"
-  if [[ -n "$old_line" ]]; then
-    tail -n +"$((old_line + 1))" "$file" >> "$merged"
-    echo "Kept the notes below '## Notes' in the existing $file." >&2
-  else
-    {
-      echo ""
-      echo "<!-- Previous content of this file, kept because it had no '## Notes' heading -->"
-      cat "$file"
-    } >> "$merged"
-    echo "The existing $file has no '## Notes' heading: its full content is kept under '## Notes'." >&2
+  context_temp="$(mktemp -d "$(dirname "$file")/.start-task.XXXXXX")"
+  trap 'rm -rf -- "$context_temp"' EXIT
+  trap 'exit 1' HUP INT TERM
+  new="$context_temp/new"
+  "$generator" > "$new" || exit 1
+  # Blank means missing; multiple matching lines mean a marker collision.
+  marker_lines() { awk -v marker="$NOTES_MARKER" '$0 == marker { print NR }' "$1"; }
+  new_line="$(marker_lines "$new")"
+  if [[ ! "$new_line" =~ ^[0-9]+$ ]]; then
+    echo "Error: expected one notes marker in generated context for $file." >&2
+    exit 1
   fi
-
-  cat "$merged" > "$file"
-  rm -f "$new" "$merged"
-}
+  if [[ -f "$file" ]]; then
+    cp -p "$file" "$context_temp/original"
+    old_line="$(marker_lines "$context_temp/original")"
+    if [[ -z "$old_line" ]]; then
+      # Legacy files have no marker. Start at the earliest possible heading to
+      # retain every developer note when the same heading occurs more than once.
+      old_line="$(awk '/^## Notes[[:space:]]*$/ { print NR; exit }' "$context_temp/original")"
+    elif [[ ! "$old_line" =~ ^[0-9]+$ ]]; then
+      echo "Error: multiple notes markers in $file. Keep one at the start of your notes." >&2
+      exit 1
+    fi
+    cp -p "$context_temp/original" "$context_temp/merged"
+    head -n "$new_line" "$new" > "$context_temp/merged"
+    if [[ -n "$old_line" ]]; then
+      tail -n +"$((old_line + 1))" "$context_temp/original" >> "$context_temp/merged"
+    else
+      cat "$context_temp/original" >> "$context_temp/merged"
+      echo "Kept the entire previous context under Notes in $file." >&2
+    fi
+    if ! cmp -s "$context_temp/original" "$file"; then
+      echo "Error: $file changed during refresh. Run the refresh again." >&2
+      exit 1
+    fi
+    new="$context_temp/merged"
+  fi
+  mv -f "$new" "$file"
+)
 
 # validate_type <type> — a branch type is lower-case letters, digits and '-',
 # starting with a letter (the same form the worktree scripts read). Exits 1 otherwise.
