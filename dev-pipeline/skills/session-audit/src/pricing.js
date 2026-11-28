@@ -83,8 +83,9 @@ export function normalizeModel(modelId) {
 
 /** Per-token input rate in USD for one model on one date, or null if unpriced. */
 export function inputRatePerToken(modelId, date) {
-  const p = PRICES[normalizeModel(modelId)];
-  if (!p) return null;
+  const key = normalizeModel(modelId);
+  if (!Object.hasOwn(PRICES, key)) return null;
+  const p = PRICES[key];
   const rate = p.intro && date && date <= p.intro.until ? p.intro.input : p.input;
   return rate / 1e6;
 }
@@ -141,9 +142,11 @@ export function sessionRate(models = {}, date) {
 export function sessionCache(models = {}) {
   let turns = 0, read = 0;
   for (const [model, n] of Object.entries(models)) {
-    if (PSEUDO_MODELS.has(normalizeModel(model))) continue;
+    const key = normalizeModel(model);
+    if (PSEUDO_MODELS.has(key)) continue;
     turns += n;
-    read += n * (PRICES[normalizeModel(model)]?.cacheRead ?? CACHE.read);
+    const cacheRead = Object.hasOwn(PRICES, key) ? PRICES[key].cacheRead : undefined;
+    read += n * (cacheRead ?? CACHE.read);
   }
   return { ...CACHE, read: turns ? read / turns : CACHE.read };
 }

@@ -89,22 +89,14 @@ const HOOK_BLOCK = /PreToolUse:(\S+) hook error: \[([^\]]+)\]: BLOCKED: ([^\n]*)
 
 /**
  * A tool call that a PreToolUse hook refused: `{ tool, hook, reason }`, or null.
- * Not in TokenEconomizer. Every refused call costs one API turn and changes
- * nothing, so a reason that repeats across sessions is a fact the project's
- * CLAUDE.md should state ("do not use `$(...)` in Bash").
- *
- * `hook` is the script's file name. `reason` is the hook's own message cut at
- * its first `(`, `.` or `:`, with quoted values replaced by `<x>`, so a host
- * or a path in the message does not reach an artifact (invariant 1).
+ * The hook's file name identifies the policy. The reason fingerprint groups
+ * repeated responses without including any of the hook's message.
  */
 export function hookBlock(text) {
   const m = HOOK_BLOCK.exec(text ?? '');
   if (!m) return null;
   const hook = m[2].trim().split(/\s+/).pop().split('/').pop();
-  const reason = m[3]
-    .replace(/'[^']*'|"[^"]*"|`[^`]*`/g, '<x>')
-    .split(/[(.:]/)[0]
-    .trim()
-    .slice(0, 80);
+  const fingerprint = createHash('sha256').update(m[3].trim()).digest('hex').slice(0, 16);
+  const reason = `reason-${fingerprint}`;
   return { tool: m[1], hook, reason };
 }

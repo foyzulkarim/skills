@@ -63,20 +63,15 @@ function skillLineBytes(content, names) {
   const known = new Set(names);
   let current = null;
   for (const line of String(content ?? '').split('\n')) {
-    const m = /^- ([^:]+):/.exec(line);
-    if (m && known.has(m[1])) current = m[1];
+    const m = /^- (\S+):(?:\s|$)/.exec(line);
+    if (m) current = known.has(m[1]) ? m[1] : null;
     if (current) out.set(current, (out.get(current) ?? 0) + bytesOf(line));
   }
   return out;
 }
 
 /** `plugin:skill` and `skill` name the same skill; so do `dir:skill` listings. */
-function skillUsed(name, used) {
-  if (used.has(name)) return true;
-  const tail = name.split(':').pop();
-  for (const u of used) if (u.split(':').pop() === tail) return true;
-  return false;
-}
+const skillTail = (name) => name.split(':').pop();
 
 /**
  * One session's inventory: `items` maps `kind\0name` → `{ kind, name, bytes, ts, used, tools? }`.
@@ -103,22 +98,29 @@ export function sessionInventory(entries) {
     if (e.type !== 'attachment' || !a) continue;
     const ts = e.timestamp;
     if (a.type === 'skill_listing' && Array.isArray(a.names)) {
-      const bytes = skillLineBytes(a.content, a.names);
-      for (const n of a.names) put('skill', n, bytes.get(n) ?? 0, ts);
-    } else if (a.type === 'deferred_tools_delta') {
-      (a.addedNames ?? []).forEach((n, i) => {
+      const names = a.names.filter((n) => typeof n === 'string');
+      const bytes = skillLineBytes(a.content, names);
+      for (const n of names) put('skill', n, bytes.get(n) ?? 0, ts);
+    } else if (a.type === 'deferred_tools_delta' && Array.isArray(a.addedNames)) {
+      a.addedNames.forEach((n, i) => {
         if (typeof n !== 'string') return;
         const b = bytesOf(a.addedLines?.[i] ?? n);
         const wire = mcpServerOfTool(n);
         if (wire) { const s = server(wire, ts); s.lines += b; s.tools.add(n); } else put('tool', n, b, ts);
       });
-    } else if (a.type === 'mcp_instructions_delta') {
-      (a.addedNames ?? []).forEach((n, i) => { server(wireName(n), ts).instructions += bytesOf(a.addedBlocks?.[i]); });
-    } else if (a.type === 'agent_listing_delta') {
-      (a.addedTypes ?? []).forEach((n, i) => put('agent', n, bytesOf(a.addedLines?.[i] ?? n), ts));
+    } else if (a.type === 'mcp_instructions_delta' && Array.isArray(a.addedNames)) {
+      a.addedNames.forEach((n, i) => {
+        if (typeof n === 'string') server(wireName(n), ts).instructions += bytesOf(a.addedBlocks?.[i]);
+      });
+    } else if (a.type === 'agent_listing_delta' && Array.isArray(a.addedTypes)) {
+      a.addedTypes.forEach((n, i) => {
+        if (typeof n === 'string') put('agent', n, bytesOf(a.addedLines?.[i] ?? n), ts);
+      });
     } else if (a.type === 'instructions' && Array.isArray(a.files)) {
-      for (const f of a.files) if (f?.path) put('memory', f.path.replace(HOME, '~'), bytesOf(f.content), ts).used = null;
-    } else if (a.type === 'nested_memory' && a.path) {
+      for (const f of a.files) {
+        if (typeof f?.path === 'string') put('memory', f.path.replace(HOME, '~'), bytesOf(f.content), ts).used = null;
+      }
+    } else if (a.type === 'nested_memory' && typeof a.path === 'string') {
       put('memory', a.path.replace(HOME, '~'), bytesOf(a.content?.content), ts).used = null;
     }
   }
@@ -127,19 +129,26 @@ export function sessionInventory(entries) {
     it.tools = s.tools;
   }
 
-  const usedTools = new Set(toolCalls(entries).map((c) => c.name));
-  const usedSkills = new Set(sessionSkills(entries).keys());
-  const usedAgents = new Set(toolCalls(entries)
+  const calls = toolCalls(entries);
+  const usedTools = new Set(calls.map((c) => c.name));
+  const usedSkills = new Set(Array.from(sessionSkills(entries).keys(), skillTail));
+  const usedAgents = new Set(calls
     .filter((c) => (c.name === 'Agent' || c.name === 'Task') && typeof c.input?.subagent_type === 'string')
     .map((c) => c.input.subagent_type));
-  const usedServers = new Set([...usedTools].map(mcpServerOfTool).filter(Boolean));
+  const serverTools = new Map();
+  for (const tool of usedTools) {
+    const serverName = mcpServerOfTool(tool);
+    if (!serverName) continue;
+    if (!serverTools.has(serverName)) serverTools.set(serverName, new Set());
+    serverTools.get(serverName).add(tool);
+  }
   for (const it of items.values()) {
-    if (it.kind === 'skill') it.used = skillUsed(it.name, usedSkills);
+    if (it.kind === 'skill') it.used = usedSkills.has(skillTail(it.name));
     else if (it.kind === 'tool') it.used = usedTools.has(it.name);
     else if (it.kind === 'agent') it.used = usedAgents.has(it.name);
     else if (it.kind === 'mcp-server') {
-      it.used = usedServers.has(it.name);
-      it.toolsUsed = new Set([...usedTools].filter((n) => mcpServerOfTool(n) === it.name));
+      it.toolsUsed = serverTools.get(it.name);
+      it.used = it.toolsUsed !== undefined;
     }
   }
   return items;
@@ -151,9 +160,16 @@ export function sessionInventory(entries) {
  * API turn. A floor: a TTL expiry rewrites it again, and that is counted under
  * CACHE_TTL_EXPIRY, not here.
  */
-function carryTokens(bytes, ts, turns, P) {
+function carryTokens(bytes, ts, turnTimes, P) {
   const t = Date.parse(ts) || 0;
-  const later = turns.filter((x) => (Date.parse(x.timestamp) || 0) > t).length;
+  let lo = 0;
+  let hi = turnTimes.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (turnTimes[mid] <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  const later = turnTimes.length - lo;
   return (bytes / BYTES_PER_TOKEN) * (P.write + P.read * Math.max(0, later - 1));
 }
 
@@ -165,10 +181,10 @@ export class InventoryLedger {
   }
 
   add({ project, entries, price, rate }) {
-    const turns = apiTurns(entries);
+    const turnTimes = apiTurns(entries).map((turn) => Date.parse(turn.timestamp) || 0);
     const seenKinds = new Set();
     for (const it of sessionInventory(entries).values()) {
-      const carry = carryTokens(it.bytes, it.ts, turns, price);
+      const carry = carryTokens(it.bytes, it.ts, turnTimes, price);
       const usd = rate === null || rate === undefined ? 0 : carry * rate;
       const src = this.sources[it.kind];
       if (!seenKinds.has(it.kind)) { src.sessions++; seenKinds.add(it.kind); }
@@ -178,7 +194,7 @@ export class InventoryLedger {
       const agg = this.items.get(key) ?? {
         kind: it.kind, name: it.name, sessionsListed: 0, sessionsUsed: 0, bytes: 0,
         carryTokens: 0, carryUsd: 0, unusedCarryTokens: 0, unusedCarryUsd: 0,
-        projects: {}, toolsListed: new Set(), toolsUsed: new Set(),
+        projects: Object.create(null), toolsListed: new Set(), toolsUsed: new Set(),
       };
       agg.sessionsListed++; agg.bytes += it.bytes; agg.carryTokens += carry; agg.carryUsd += usd;
       if (it.used) agg.sessionsUsed++;

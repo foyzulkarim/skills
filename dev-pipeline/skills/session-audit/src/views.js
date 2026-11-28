@@ -15,6 +15,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SEPARATE_RULES } from './rules.js';
 import { usd } from './pricing.js';
+import { REPAIRS_FORMAT } from './repairs.js';
 
 const K = (n) => (Math.abs(n) >= 1000 ? `${Math.round(n / 1000)}K` : String(Math.round(n)));
 const M = (n) => `${(n / 1e6).toFixed(1)}M`;
@@ -48,9 +49,9 @@ export function renderViews(workdir) {
     return r === null || r === undefined ? 0 : tokens * r;
   };
 
-  const byRule = {};
+  const byRule = Object.create(null);
   for (const f of findings) {
-    const r = (byRule[f.rule] ??= { n: 0, w: 0, usd: 0, sev: {}, sessions: new Set() });
+    const r = (byRule[f.rule] ??= { n: 0, w: 0, usd: 0, sev: Object.create(null), sessions: new Set() });
     r.n++; r.w += f.estWasteTokens ?? 0;
     r.usd += dollars(f.estWasteTokens ?? 0, f.sessionId);
     r.sessions.add(f.sessionId);
@@ -211,7 +212,8 @@ function renderTurns(say, findings, rateOf) {
   for (const f of loops.slice(0, 6)) {
     const e = f.evidenceStats ?? {};
     const r = rateOf.get(f.sessionId);
-    say(`LOOP    ${f.sessionId} ${pad(proj(f.project), 22)} turn ${lpad(e.promptTurn, 3)}  ${e.failures}× sig ${e.signature} over ${e.distinctInputs} inputs (${(e.tools ?? []).join(',')})  cost ${lpad(K(f.estWasteTokens), 6)} ${r ? usd(f.estWasteTokens * r) : ''}`);
+    const attempts = e.attempts == null ? '' : ` in ${e.attempts} API attempts`;
+    say(`LOOP    ${f.sessionId} ${pad(proj(f.project), 22)} turn ${lpad(e.promptTurn, 3)}  ${e.failures}× sig ${e.signature}${attempts} over ${e.distinctInputs} inputs (${(e.tools ?? []).join(',')})  cost ${lpad(K(f.estWasteTokens), 6)} ${r ? usd(f.estWasteTokens * r) : ''}`);
   }
   for (const f of long.slice(0, 6)) {
     const e = f.evidenceStats ?? {};
@@ -228,10 +230,14 @@ function renderTurns(say, findings, rateOf) {
  */
 function renderRepairs(say, artifact) {
   say(`## Repeated command failures  (candidate CLAUDE.md facts; separate, not in headline)`);
-  if (artifact === null) { say(`repairs.json missing — artifacts are from an auditor older than 0.3.0; re-run \`run\``); say(); return; }
+  if (artifact?.format !== REPAIRS_FORMAT) {
+    say('Generate a current repairs.json with `run` to display repeated command failures.');
+    say();
+    return;
+  }
   const rows = artifact.repairs ?? [];
   const blocked = artifact.blocked ?? [];
-  say(`blocked by a hook, by project (the hook's reason, values masked):`);
+  say(`blocked by a hook, by project (reason fingerprint):`);
   if (!blocked.length) say(`  none seen in 2+ sessions of one project`);
   for (const b of blocked.slice(0, 10)) {
     say(`  ${pad(proj(b.project), 22)} ${pad(b.tool, 6)} ${pad(b.hook, 28)} ${pad(b.reason, 46)} ${lpad(b.sessions, 3)} sess ${lpad(b.calls, 3)}×  cost ${K(b.estWasteTokens)} ${usd(b.wasteUsd)}`);

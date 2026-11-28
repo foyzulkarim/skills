@@ -69,11 +69,11 @@ function run() {
 
   const allFindings = [];
   const sessionStats = [];
-  const tools = {};
-  const models = {};
+  const tools = Object.create(null);
+  const models = Object.create(null);
   const gapBuckets = { 'lt_1m': zeroGap(), '1m_5m': zeroGap(), '5m_30m': zeroGap(), 'gt_30m': zeroGap() };
-  const dates = {};
-  const skills = {};
+  const dates = Object.create(null);
+  const skills = Object.create(null);
   // Models seen with no published rate. Their tokens count toward the headline
   // and nothing toward the dollar figure; the set is reported so the gap is
   // visible rather than silently deflating the total (src/pricing.js).
@@ -82,11 +82,16 @@ function run() {
   const inventory = new InventoryLedger();
   // Prompt-turn sizes per project, for OUTLIER_TURN: the envelope needs every
   // session of a project, so that rule runs once, after this loop.
-  const turnStats = {};
+  const turnStats = Object.create(null);
 
   for (const s of sessions) {
     let entries;
-    try { entries = parseSessionFile(s.path); } catch { continue; }
+    try {
+      entries = parseSessionFile(s.path);
+    } catch (error) {
+      console.error(`Skipped unreadable session ${s.sessionId}: ${error.code ?? error.name}`);
+      continue;
+    }
     const turns = apiTurns(entries);
     const calls = toolCalls(entries);
     const results = new Map(toolResults(entries).map((r) => [r.toolUseId, r]));
@@ -95,11 +100,11 @@ function run() {
     // match the directory's model split), so the mix has to be carried here and
     // not only in the global `models` aggregate. It is known before the rules
     // run because the cache-read multiplier depends on it (src/pricing.js).
-    const sessionModels = {};
+    const sessionModels = Object.create(null);
     for (const t of turns) if (t.model) sessionModels[t.model] = (sessionModels[t.model] ?? 0) + 1;
     const price = sessionCache(sessionModels);
     const findings = runRules({ sessionId: s.sessionId, entries, hasSubagents: s.hasSubagents, price });
-    allFindings.push(...findings.map((f) => ({ ...f, project: s.project })));
+    for (const f of findings) allFindings.push({ ...f, project: s.project });
 
     let cacheRead = 0, cacheCreation = 0, inputTok = 0, outputTok = 0, peak = 0;
     for (const t of turns) {
@@ -166,7 +171,8 @@ function run() {
 
     repairs.add({ project: s.project, sessionId: s.sessionId, entries, price, rate });
     inventory.add({ project: s.project, entries, price, rate });
-    (turnStats[s.project] ??= []).push(...promptTurnStats({ sessionId: s.sessionId, entries }));
+    const projectTurns = (turnStats[s.project] ??= []);
+    for (const turn of promptTurnStats({ sessionId: s.sessionId, entries })) projectTurns.push(turn);
 
     sessionStats.push({
       sessionId: s.sessionId,
@@ -194,9 +200,9 @@ function run() {
   // OUTLIER_TURN needs each project's envelope, so it runs after every session
   // is digested. Zero waste: it changes no total, only adds findings.
   const outliers = outlierTurns(turnStats);
-  allFindings.push(...outliers);
   const statsById = new Map(sessionStats.map((s) => [s.sessionId, s]));
   for (const f of outliers) {
+    allFindings.push(f);
     const st = statsById.get(f.sessionId);
     if (st) st.findingsByRule[f.rule] = (st.findingsByRule[f.rule] ?? 0) + 1;
   }
@@ -253,7 +259,7 @@ function run() {
 }
 
 function rollupProjects(sessionStats) {
-  const projects = {};
+  const projects = Object.create(null);
   for (const s of sessionStats) {
     const p = (projects[s.project] ??= {
       sessions: 0, apiTurns: 0, cacheRead: 0, cacheCreation: 0, inputTok: 0,
@@ -278,7 +284,7 @@ function rollupProjects(sessionStats) {
 function zeroGap() { return { turns: 0, cacheCreation: 0 }; }
 function round3(x) { return Number(x.toFixed(3)); }
 function countBy(arr, key) {
-  const out = {};
+  const out = Object.create(null);
   for (const x of arr) out[key(x)] = (out[key(x)] ?? 0) + 1;
   return out;
 }

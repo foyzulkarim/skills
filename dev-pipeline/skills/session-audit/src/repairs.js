@@ -3,6 +3,8 @@ import { toolCalls, toolResults } from './parser.js';
 import { errorClass, notFoundName, hookBlock, FORM_ERRORS, PAIRABLE_ERRORS } from './errors.js';
 import { attemptCoster } from './rules.js';
 
+export const REPAIRS_FORMAT = 2;
+
 /**
  * Repeated repairs: a Bash command spelled one way fails with a form error
  * (command not found, module not found, script not found, permission denied,
@@ -44,7 +46,11 @@ export function splitSegments(command) {
   let cur = '', quote = null;
   for (let i = 0; i < cmd.length; i++) {
     const ch = cmd[i];
-    if (quote) { cur += ch; if (ch === quote && cmd[i - 1] !== '\\') quote = null; continue; }
+    if (ch === '\\' && quote !== "'" && i + 1 < cmd.length) {
+      cur += ch + cmd[++i];
+      continue;
+    }
+    if (quote) { cur += ch; if (ch === quote) quote = null; continue; }
     if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
     const two = cmd.slice(i, i + 2);
     if (two === '&&' || two === '||') { out.push(cur); cur = ''; i++; continue; }
@@ -59,8 +65,18 @@ export function splitSegments(command) {
 // word (an assignment), not `Q="node` and `a.mjs"`.
 const words = (seg) => seg.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
 const basename = (w) => w.replace(/\/+$/, '').split('/').pop();
-// Flags that take the next word as their value (`git -C dir status`, `make -C dir build`).
-const VALUE_FLAGS = new Set(['-C', '--prefix', '--cwd', '--dir', '--filter']);
+// Only skip options with known argument counts for this command.
+const VALUE_FLAGS = new Map([
+  ['git', ['-C', '-c', '--git-dir', '--work-tree']], ['make', ['-C']],
+  ['npm', ['--prefix']], ['pnpm', ['-C', '--dir', '--filter']],
+  ['yarn', ['--cwd']], ['kubectl', ['--context', '--namespace', '-n']],
+  ['sudo', ['--user', '-u', '--group', '-g']], ['env', ['--unset', '-u']],
+]);
+const SWITCH_FLAGS = new Map([
+  ['npx', ['--yes', '-y', '--no-install']], ['bunx', ['--bun']],
+  ['git', ['--no-pager', '--paginate', '-p']], ['uv', ['--no-project', '--no-sync']],
+  ['sudo', ['-n', '-E', '-H', '--non-interactive']], ['env', ['-i', '--ignore-environment']],
+]);
 // A form word is a plain tool or subcommand name. A value (`--token abc`, a URL,
 // a word from a substitution) is not a name: it ends the form.
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/;
@@ -68,19 +84,25 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/;
 const SUB = /^[A-Za-z0-9][A-Za-z0-9._:+-]{0,39}$/;
 // Executable: the same name on the base name; the directories before it use plain path characters only.
 const EXE_DIRS = /^[A-Za-z0-9._+~/-]*$/;
-// Not in the approved pattern: only five options are known to take a value, and
-// a word after another option may be its value (`kubectl --token SYNTHETIC-TOKEN get`),
-// which a name pattern alone cannot tell from a subcommand. So a word that follows
-// an option must also be lowercase letters and hyphens only. It drops mixed-case
-// and digit tokens and keeps `npx --yes tsc` and `git -C dir status`.
-const AFTER_OPTION = /^[a-z][a-z-]{0,39}$/;
-/** Index of the next word that is not a flag (or a flag's value) and is a plain name, or -1. */
-const nextWord = (ws, i) => {
-  const start = i;
-  while (i < ws.length && ws[i].startsWith('-')) i += VALUE_FLAGS.has(ws[i]) ? 2 : 1;
-  if (i >= ws.length || !SUB.test(ws[i])) return -1;
-  return i > start && !AFTER_OPTION.test(ws[i]) ? -1 : i;
-};
+function skipOptions(ws, i, command) {
+  while (ws[i]?.startsWith('-')) {
+    const arg = ws[i++];
+    if (arg === '--') return i;
+    const eq = arg.indexOf('=');
+    const flag = eq === -1 ? arg : arg.slice(0, eq);
+    if (VALUE_FLAGS.get(command)?.includes(flag)) {
+      if (eq === -1) i++;
+    } else if (!SWITCH_FLAGS.get(command)?.includes(arg)) {
+      return -1;
+    }
+  }
+  return i;
+}
+
+function nextWord(ws, i, command) {
+  const j = skipOptions(ws, i, command);
+  return SUB.test(ws[j] ?? '') ? j : -1;
+}
 
 /**
  * The form of one segment: the executable and the words that choose the tool,
@@ -93,10 +115,15 @@ export function formOf(segment) {
   let i = 0;
   while (i < ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i])) i++;
   while (i < ws.length && WRAPPERS.has(ws[i])) {
-    i++;
-    while (i < ws.length && (ws[i].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i]))) i++;
+    i = skipOptions(ws, i + 1, ws[i]);
+    if (i < 0) return null;
+    while (i < ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i])) i++;
   }
-  if (ws[i] === 'timeout') { i++; while (i < ws.length && (ws[i].startsWith('-') || /^\d/.test(ws[i]))) i++; }
+  if (ws[i] === 'timeout') {
+    i = skipOptions(ws, i + 1, 'timeout');
+    if (i < 0 || !/^\d+(\.\d+)?[smhd]?$/.test(ws[i] ?? '')) return null;
+    i++;
+  }
   if (i >= ws.length) return null;
   const exe = ws[i].replace(HOME, '~');
   const base = basename(exe);
@@ -106,15 +133,18 @@ export function formOf(segment) {
   if (!NAME.test(base) || !EXE_DIRS.test(exe)) return null;
   const form = [exe];
   if (INTERPRETER.test(base)) {
-    if (ws[i + 1] === '-m' && NAME.test(ws[i + 2] ?? '')) form.push('-m', ws[i + 2]);
+    if (base.startsWith('python') && ws[i + 1] === '-m' && NAME.test(ws[i + 2] ?? '')) form.push('-m', ws[i + 2]);
   } else if (ONE_WORD.has(base)) {
-    const j = nextWord(ws, i + 1);
+    const j = nextWord(ws, i + 1, base);
     if (j > 0) form.push(ws[j]);
   } else if (RUNNERS.has(base)) {
-    const j = nextWord(ws, i + 1);
+    const j = nextWord(ws, i + 1, base);
     if (j > 0) {
       form.push(ws[j]);
-      if (RUN_WORDS.has(ws[j])) { const k = nextWord(ws, j + 1); if (k > 0) form.push(ws[k]); }
+      if (RUN_WORDS.has(ws[j])) {
+        const k = nextWord(ws, j + 1, base);
+        if (k > 0) form.push(ws[k]);
+      }
     }
   }
   return form.join(' ');
@@ -153,7 +183,7 @@ function failingForm(forms, text) {
 export function sessionRepairs(entries) {
   const results = new Map(toolResults(entries).map((r) => [r.toolUseId, r]));
   const failures = [], repairs = [], worked = new Set();
-  const open = [];
+  const open = new Map();
   for (const c of toolCalls(entries)) {
     if (c.name !== 'Bash') continue;
     const r = results.get(c.id);
@@ -167,24 +197,37 @@ export function sessionRepairs(entries) {
       if (!form) continue;
       const f = { form, cls, callId: c.id };
       failures.push(f);
-      if (PAIRABLE_ERRORS.has(cls)) open.push(f);
+      if (PAIRABLE_ERRORS.has(cls)) {
+        const core = coreOf(form);
+        if (!open.has(core)) open.set(core, new Map());
+        const byForm = open.get(core);
+        if (!byForm.has(form)) byForm.set(form, []);
+        byForm.get(form).push({ failure: f, order: failures.length });
+      }
       continue;
     }
-    for (const form of forms) worked.add(form);
-    for (let k = open.length - 1; k >= 0; k--) {
-      const f = open[k];
-      const fix = forms.find((form) => form !== f.form && coreOf(form) === coreOf(f.form));
-      if (!fix) continue;
-      repairs.push({ form: f.form, cls: f.cls, fix });
-      open.splice(k, 1);
+    const repaired = [];
+    for (const fix of forms) {
+      worked.add(fix);
+      const core = coreOf(fix);
+      const byForm = open.get(core);
+      if (!byForm || (byForm.size === 1 && byForm.has(fix))) continue;
+      for (const [form, rows] of byForm) {
+        if (form === fix) continue;
+        for (const row of rows) repaired.push({ ...row, fix });
+        byForm.delete(form);
+      }
+      if (byForm.size === 0) open.delete(core);
     }
+    repaired.sort((a, b) => b.order - a.order);
+    for (const { failure, fix } of repaired) repairs.push({ form: failure.form, cls: failure.cls, fix });
   }
   return { failures, repairs, worked };
 }
 
 /**
  * Tool calls a PreToolUse hook refused in one session: `[{ tool, hook, reason, callId }]`.
- * Any tool, not only Bash. The reason is already cut and masked (src/errors.js).
+ * Any tool, not only Bash. The reason is an opaque fingerprint (src/errors.js).
  */
 export function sessionBlocks(entries) {
   const out = [];
@@ -304,6 +347,6 @@ export class RepairLedger {
 
   /** The `repairs.json` artifact. */
   snapshot({ minSessions, confirmSessions }) {
-    return { repairs: this.rows({ minSessions, confirmSessions }), blocked: this.blockedRows({ minSessions }) };
+    return { format: REPAIRS_FORMAT, repairs: this.rows({ minSessions, confirmSessions }), blocked: this.blockedRows({ minSessions }) };
   }
 }

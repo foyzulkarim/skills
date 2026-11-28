@@ -37,20 +37,20 @@ read -r USER_MSGS ASST_MSGS OUT_TOK IN_TOK CACHE_RD CACHE_WR MODEL STARTED MINUT
 $(jq -rs '
   def ts: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // empty;
   [ .[] | select(.type=="user" and (.message.content|type)=="string") ] as $u |
-  # One API request is written as several lines (one per content block) that repeat
-  # requestId and usage. Keep the last line of each request, in file order.
+  # Several rows can describe one request. Keep the last available usage and
+  # model independently of the position of its last row.
   ( [ reduce (to_entries[] | select(.value.type=="assistant")) as $e ({};
         .[($e.value.requestId // $e.value.message.id // $e.value.uuid // "line-\($e.key)") | tostring]
-          = {i: $e.key, v: $e.value})
-      | .[] ] | sort_by(.i) | map(.v) ) as $a |
+          |= {i: $e.key, usage: ($e.value.message.usage // .usage), model: ($e.value.message.model // .model)})
+      | .[] ] | sort_by(.i) ) as $a |
   [ .[] | .timestamp? // empty | ts ] as $t |
   [ ($u|length),
     ($a|length),
-    ([$a[].message.usage.output_tokens // 0] | add // 0),
-    ([$a[].message.usage.input_tokens // 0] | add // 0),
-    ([$a[].message.usage.cache_read_input_tokens // 0] | add // 0),
-    ([$a[].message.usage.cache_creation_input_tokens // 0] | add // 0),
-    ($a[-1].message.model // "?"),
+    ([$a[].usage.output_tokens // 0] | add // 0),
+    ([$a[].usage.input_tokens // 0] | add // 0),
+    ([$a[].usage.cache_read_input_tokens // 0] | add // 0),
+    ([$a[].usage.cache_creation_input_tokens // 0] | add // 0),
+    ($a[-1].model // "?"),
     (if ($t|length) > 0 then ($t|min|strftime("%H:%M")) else "?" end),
     (if ($t|length) > 1 then ((($t|max) - ($t|min)) / 60 | round) else 0 end)
   ] | @tsv' "$JSONL")

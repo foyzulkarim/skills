@@ -39,8 +39,8 @@ export const THRESHOLDS = {
   retryErrorCount: 3,
   noSubagentReadCount: 15,
   bytesPerToken: BYTES_PER_TOKEN,
-  // FAILURE_LOOP: one failure signature this many times in one prompt-turn,
-  // over at least two different inputs (identical inputs are RETRY_STORM).
+  // FAILURE_LOOP: this many API requests with the same failure signature
+  // in one prompt-turn, across at least two different inputs.
   loopRepeatCount: 3,
   // OUTLIER_TURN: a project's usual prompt-turn is p90 × margin tool calls
   // (TokenEconomizer's envelope, loopguard/envelope.py:339-345), computed once
@@ -224,27 +224,34 @@ export function dupToolCall(session, t = THRESHOLDS) {
  * Results already claimed by DUP_TOOL_CALL are skipped.
  */
 export function bigToolOutput(session, t = THRESHOLDS, claimedIds = new Set()) {
+  return bigToolOutputWithClaims(session, t, claimedIds).findings;
+}
+
+function bigToolOutputWithClaims(session, t, claimedIds) {
   const P = priceOf(session);
   const names = new Map(toolCalls(session.entries).map((c) => [c.id, c.name]));
   const turns = apiTurns(session.entries);
-  return toolResults(session.entries)
-    .filter((r) => r.bytes > t.bigOutputBytes && !claimedIds.has(r.toolUseId))
-    .map((r) => {
-      const excess = r.bytes - t.bigOutputBytes;
-      const waste = toTokens(excess, t) * persistenceWeight(r.timestamp, turns, P);
-      return finding('BIG_TOOL_OUTPUT', r.bytes > 4 * t.bigOutputBytes ? 'high' : 'medium',
-        session.sessionId, [r.toolUseId],
-        { tool: names.get(r.toolUseId) ?? '?', bytes: r.bytes, excessBytes: excess }, waste);
-    });
+  const findings = [];
+  const claimedBytes = new Map();
+  for (const r of toolResults(session.entries)) {
+    const excess = r.bytes - t.bigOutputBytes;
+    if (excess <= 0 || claimedIds.has(r.toolUseId)) continue;
+    claimedBytes.set(r.toolUseId, excess);
+    const waste = toTokens(excess, t) * persistenceWeight(r.timestamp, turns, P);
+    findings.push(finding('BIG_TOOL_OUTPUT', r.bytes > 4 * t.bigOutputBytes ? 'high' : 'medium',
+      session.sessionId, [r.toolUseId],
+      { tool: names.get(r.toolUseId) ?? '?', bytes: r.bytes, excessBytes: excess }, waste));
+  }
+  return { findings, claimedBytes };
 }
 
 /**
  * ≥N errored calls of the same normalized invocation (RETRY_STORM).
  * `errorCount` and the group threshold count every errored call. The price
- * skips results in `claimedIds` (the repeats DUP_TOOL_CALL already priced), so
- * the headline pays for each result once.
+ * skips results priced by DUP_TOOL_CALL and deducts the excess priced by
+ * BIG_TOOL_OUTPUT, so the headline pays for each byte once.
  */
-export function retryStorm(session, t = THRESHOLDS, claimedIds = new Set()) {
+export function retryStorm(session, t = THRESHOLDS, claimedIds = new Set(), claimedBytes = new Map()) {
   const P = priceOf(session);
   const results = new Map(toolResults(session.entries).map((r) => [r.toolUseId, r]));
   const turns = apiTurns(session.entries);
@@ -262,7 +269,8 @@ export function retryStorm(session, t = THRESHOLDS, claimedIds = new Set()) {
     for (const c of group) {
       if (claimedIds.has(c.id)) continue;
       const r = results.get(c.id);
-      if (r) waste += toTokens(r.bytes, t) * persistenceWeight(r.timestamp, turns, P);
+      const remainingBytes = r.bytes - (claimedBytes.get(c.id) ?? 0);
+      waste += toTokens(remainingBytes, t) * persistenceWeight(r.timestamp, turns, P);
     }
     out.push(finding('RETRY_STORM', 'high', session.sessionId, group.map((c) => c.uuid),
       { tool: group[0].name, errorCount: group.length }, waste));
@@ -277,8 +285,7 @@ export function retryStorm(session, t = THRESHOLDS, claimedIds = new Set()) {
  * (invariant 3). This is the price of one more attempt: every attempt re-sends
  * the whole conversation so far. Shared with src/repairs.js.
  */
-export function attemptCoster(entries, P = PRICE) {
-  const reqOf = callRequests(entries);
+export function attemptCoster(entries, P = PRICE, reqOf = callRequests(entries)) {
   const usageOf = new Map(apiTurns(entries).map((x) => [x.requestId ?? x.uuid, x.usage]));
   return (callIds) => {
     let cost = 0;
@@ -297,8 +304,9 @@ export function attemptCoster(entries, P = PRICE) {
  * command each time and fails the same way. This rule keys on the failure
  * itself: the signature of the first failing line, numbers and paths removed
  * (src/errors.js, after TokenEconomizer's loop guard). It fires when one
- * signature repeats `loopRepeatCount` times in one prompt-turn over at least
- * two different inputs.
+ * signature repeats across `loopRepeatCount` API requests in one prompt-turn
+ * over at least two different inputs. Parallel calls in one request are one
+ * attempt.
  *
  * Counterfactual: stop after the first failure and change approach. Waste is
  * what each later attempt's API turn cost (`attemptCost`). That is a different
@@ -309,28 +317,34 @@ export function failureLoop(session, t = THRESHOLDS) {
   const P = priceOf(session);
   const results = new Map(toolResults(session.entries).map((r) => [r.toolUseId, r]));
   const calls = new Map(toolCalls(session.entries).map((c) => [c.id, c]));
-  const attemptCost = attemptCoster(session.entries, P);
+  const reqOf = callRequests(session.entries);
+  const attemptCost = attemptCoster(session.entries, P, reqOf);
   const out = [];
   for (const pt of promptTurns(session.entries)) {
     const groups = new Map();
     for (const id of pt.callIds) {
       const r = results.get(id);
-      if (!r?.isError) continue;
+      const request = reqOf.get(id);
+      if (!r?.isError || request == null) continue;
       const sig = failureSignature(r.errorHead);
       if (!sig) continue;
-      if (!groups.has(sig)) groups.set(sig, []);
-      groups.get(sig).push(id);
+      if (!groups.has(sig)) groups.set(sig, new Map());
+      const attempts = groups.get(sig);
+      if (!attempts.has(request)) attempts.set(request, []);
+      attempts.get(request).push(id);
     }
-    for (const [sig, ids] of groups) {
-      if (ids.length < t.loopRepeatCount) continue;
+    for (const [sig, attempts] of groups) {
+      if (attempts.size < t.loopRepeatCount) continue;
+      const batches = [...attempts.values()];
+      const ids = batches.flat();
       const group = ids.map((id) => calls.get(id)).filter(Boolean);
       const distinctInputs = new Set(group.map((c) => paramHash(c.name, c.input))).size;
       if (distinctInputs < 2) continue;
-      out.push(finding('FAILURE_LOOP', ids.length >= 2 * t.loopRepeatCount ? 'high' : 'medium',
+      out.push(finding('FAILURE_LOOP', attempts.size >= 2 * t.loopRepeatCount ? 'high' : 'medium',
         session.sessionId, group.map((c) => c.uuid),
-        { signature: sig, failures: ids.length, distinctInputs, tools: [...new Set(group.map((c) => c.name))],
+        { signature: sig, failures: ids.length, attempts: attempts.size, distinctInputs, tools: [...new Set(group.map((c) => c.name))],
           promptTurn: pt.index, promptUuid: pt.uuid, turnToolCalls: pt.callIds.length },
-        attemptCost(ids.slice(1))));
+        attemptCost(batches.slice(1).map(([id]) => id))));
     }
   }
   return out;
@@ -459,17 +473,19 @@ export function noSubagent(session, t = THRESHOLDS) {
  * and FAILURE_LOOP overlap them by design (they price different
  * counterfactuals), and CACHE_MISS_RATE prices an upper bound over the same
  * cache writes — report them in their own section, not summed into the
- * headline waste total. RETRY_STORM skips the results DUP_TOOL_CALL claimed.
+ * headline waste total. RETRY_STORM prices only bytes the earlier rules
+ * did not claim.
  * OUTLIER_TURN needs every session of a project, so the
  * runner calls `outlierTurns` after this, once per audit.
  */
 export function runRules(session, thresholds = THRESHOLDS) {
   const dup = dupToolCall(session, thresholds);
+  const big = bigToolOutputWithClaims(session, thresholds, dup.claimedIds);
   const findings = [
     ...dup.findings,
-    ...bigToolOutput(session, thresholds, dup.claimedIds),
+    ...big.findings,
     ...cacheTtlExpiry(session, thresholds),
-    ...retryStorm(session, thresholds, dup.claimedIds),
+    ...retryStorm(session, thresholds, dup.claimedIds, big.claimedBytes),
     ...failureLoop(session, thresholds),
     ...cacheMissRate(session, thresholds),
     ...contextGrowth(session, thresholds),

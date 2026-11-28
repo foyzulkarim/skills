@@ -39,6 +39,8 @@ export function totalContext(usage) {
   );
 }
 
+const requestKey = (entry) => entry.requestId ?? entry.message?.id ?? entry.uuid;
+
 /**
  * One record per API request, deduped by requestId (invariant 4).
  * Last occurrence wins. Returned sorted by timestamp so turn
@@ -50,11 +52,11 @@ export function apiTurns(entries) {
     if (e.type !== 'assistant') continue;
     const usage = usageOf(e);
     if (!usage) continue;
-    byRequest.set(e.requestId ?? e.uuid, e);
+    byRequest.set(requestKey(e) ?? e, e);
   }
   return [...byRequest.values()]
     .map((e) => ({
-      requestId: e.requestId ?? null,
+      requestId: e.requestId ?? e.message?.id ?? null,
       uuid: e.uuid ?? null,
       timestamp: e.timestamp ?? null,
       model: e.message?.model ?? null,
@@ -177,7 +179,7 @@ export function callRequests(entries) {
   const out = new Map();
   for (const e of entries) {
     if (e.type !== 'assistant' || !Array.isArray(e.message?.content)) continue;
-    const req = e.requestId ?? e.uuid;
+    const req = requestKey(e);
     for (const block of e.message.content) {
       if (block?.type === 'tool_use' && block.id && !out.has(block.id)) out.set(block.id, req);
     }
