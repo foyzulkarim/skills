@@ -86,17 +86,18 @@ A complete development workflow built on a 5-phase agentic framework, with an op
 | [/generate-tasks](./dev-pipeline/skills/generate-tasks) | 3 | Emit verification-ready task specs as `TASKS-<N>-<slug>.md` (sibling file alongside ARCH), each with a verification mode (tdd, test-after, ui, or checklist). |
 | [/implement](./dev-pipeline/skills/implement) | 4 | Mode-routed implementation from `TASKS-<N>-<slug>.md` (with ARCH for context); tdd, test-after, ui, or checklist per task. Collaborative or autonomous, one commit per task. |
 | [/review](./dev-pipeline/skills/review) | 5 | Triage-first code review — up to 17 checks, pipeline or general mode. |
+| [/code-quality](./dev-pipeline/skills/code-quality) | any | Reports design, test, and performance findings. Applies only approved refactors. |
 | [/plan-qa](./dev-pipeline/skills/plan-qa) | parallel | Interview-driven QA planning — pipeline/general/bug entry modes, environment-portable plans, plan-time parallel lanes, falsifiable expectations (`[assert]`/`[judge]`/`[judge-visual]`), guards, and operator handoffs. Runs in parallel with Phase 5. |
-| [/execute-qa](./dev-pipeline/skills/execute-qa) | parallel | Executes a QA spec as written against any environment (`--env`/`--base`) — drives the bundled persistent Playwright daemon, runs lanes as parallel subagents, mechanical asserts plus evidence-backed judgment; writes `QA-RESULTS-*.md`. |
-| [/start-task](./dev-pipeline/skills/start-task) | pre-1 | One-shot branch bootstrap from a GitHub issue, Jira key, local spec, or ad-hoc brief — zero confirmation by default. |
+| [/execute-qa](./dev-pipeline/skills/execute-qa) | parallel | Runs a QA spec against the selected test environment. Uses the bundled Playwright daemon and records evidence in `QA-RESULTS-*.md`. |
+| [/start-task](./dev-pipeline/skills/start-task) | pre-1 | Starts a branch from a GitHub issue, Jira issue, local spec, or brief. GitHub and Jira also support context-only intake. |
 | [/commit](./dev-pipeline/skills/commit) | any | One-shot conventional commit — script-curated context, zero confirmation by default, `ask` mode for review/selective staging. |
 | [/sync-skills](./dev-pipeline/skills/sync-skills) | any | Copy this repo's skills into another harness's skills directory by name — resolves the harness alias via `scripts/sync-targets.json`, with a discovery fallback for unmapped aliases. |
-| [/session-stats](./dev-pipeline/skills/session-stats) | any | Terminal dashboard of the current session — tokens, cache, cost, context %, tool-call histogram. |
+| [/session-stats](./dev-pipeline/skills/session-stats) | any | Terminal dashboard of session messages, tokens, cache use, and tool calls. |
 | [/setup-cost-tracking](./dev-pipeline/skills/setup-cost-tracking) | any | Install per-session cost tracking by wiring logger scripts into the Claude Code statusline and hooks. |
 | [/move-to-worktree](./dev-pipeline/skills/move-to-worktree) | parallel Phase 4 | Park the current branch in `.worktrees/<issue#>` to open a parallel lane. Requires `.worktrees/` gitignored. |
 | [/finish-worktree](./dev-pipeline/skills/finish-worktree) | parallel Phase 4 | Teardown counterpart: fast-forward default, remove worktree, delete branch after the PR squash-merges and the issue closes. |
-| [/archive-issue](./dev-pipeline/skills/archive-issue) | post-merge | Move a closed issue's `specs/` artifacts into the GitHub wiki once the issue closes. |
-| [/release-notes](./dev-pipeline/skills/release-notes) | pre-release | Draft a `CHANGELOG.md` entry from commits since the last git tag. |
+| [/archive-issue](./dev-pipeline/skills/archive-issue) | pre- or post-merge | Archives GitHub issue artifacts to the wiki after merge and issue closure. Publishes selected Jira artifacts to Confluence from the feature branch. |
+| [/release-notes](./dev-pipeline/skills/release-notes) | pre-release | Drafts a changelog entry using the latest tag. Prompts for a baseline when the tag and changelog versions differ. |
 
 ### Pipeline entry points
 
@@ -115,9 +116,10 @@ The QA gate (`/plan-qa` → `/execute-qa`) attaches to any scenario whose change
 A few system tools are required by individual skills — install before you start so nothing surprises you mid-session.
 
 - **git ≥ 2.22** — `move-to-worktree` / `finish-worktree` use `git branch --show-current` (2.22) and `git worktree remove` (2.17).
-- **GitHub CLI (`gh`)** — required by `finish-worktree`, `archive-issue`, and `start-task`'s GitHub path.
+- **GitHub CLI (`gh`)** — required by `finish-worktree` and the GitHub paths in `archive-issue` and `start-task`.
+- **Atlassian CLI (`acli`) and `twg`** — Jira intake uses `acli`. Jira archival to Confluence uses `twg`.
 - **jq** — required by `scripts/sync-skills.sh`'s `--to <harness>` alias resolution and `list-targets`.
-- **Node.js** — only required when running `/setup-cost-tracking` (statusline scripts are JS).
+- **Node.js** — required by browser QA, session audit, and the cost-tracking scripts.
 
 ## Plugin structure
 
