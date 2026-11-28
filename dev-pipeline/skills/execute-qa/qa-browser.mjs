@@ -15,7 +15,7 @@
  *
  * Usage:
  *   node qa-browser.mjs serve [--headless] [--port 8787] [--base http://localhost:3000] [--qa-env <file>]
- *   node qa-browser.mjs <command> [args...] [--ctx <lane>] [--port 8787]
+ *   node qa-browser.mjs <command> [args...] [--qa-env <file>] [--base <url>] [--ctx <lane>] [--port 8787]
  *   node qa-browser.mjs env-check --qa-env <file> NAME...     local, no daemon: which NAMEs the file lacks
  *   node qa-browser.mjs exec --qa-env <file> [--base <url>]   local, no daemon: run a stdin script (bash -s)
  *                                                                with the file's values in its env
@@ -25,7 +25,7 @@
  *   stdout must skip it). Until then it answers "daemon is starting" (status: up:false).
  *   A busy port exits 1 with no browser started; stderr names the old daemon (pid, base, cwd).
  * Run identity: the daemon serves ONE run = its real cwd (+ its --base). A command from another
- *   cwd, or with another QA_BASE_URL, is refused before it runs (status and stop always work).
+ *   cwd, or without the daemon's exact base, is refused before it runs (status and stop always work).
  *   Every answer carries run:{cwd,base}; the client rejects an answer from a daemon with no
  *   `run` (older version) or another run.
  *
@@ -135,7 +135,7 @@
  *                      dir .qa-videos; relative → caller cwd); QA_VIDEO_DIR=off turns it
  *                      off. A video is written only when its
  *                      context closes: `stop` and `new-context` (replacing a same-name context)
- *                      return the finished file paths, plus the per-case clip offsets.
+ *                      return the finished file paths, per-case clip offsets, and manifest path.
  *   env:NAME          in fill/type values: resolved daemon-side, never echoed back
  *
  * Env file (--qa-env <file>; KEY=VALUE lines — `#` comments, blank lines, optional `export `,
@@ -243,7 +243,7 @@ export function normalizeBase(b) {
 // (the file is data, not shell). A bad line throws with its number only — never its content,
 // because a malformed line can still hold a secret.
 export function parseEnvFile(text) {
-  const out = {};
+  const out = Object.create(null);
   String(text ?? "").split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) return;
@@ -262,18 +262,17 @@ export function parseEnvFile(text) {
 //   client = { cwd, base }  (the client's real cwd; base from QA_BASE_URL or null)
 // `status` and `stop` are always allowed, so a stale daemon can always be found and stopped.
 // The cwd must be EQUAL (real paths) — never "inside": a worktree .worktrees/<N> is inside
-// the primary checkout but is another run. A client with a base must match the daemon's base
-// (a daemon with no base counts as different); a client with no base is checked on cwd only.
+// the primary checkout but is another run. The base must also match, including an unset base.
 // `port` is optional and only makes the remedy text exact.
 export function checkRunIdentity(daemon, client, cmdName, port) {
   if (cmdName === "status" || cmdName === "stop") return { ok: true };
   const d = daemon || {};
   const c = client || {};
   const cwdSame = typeof c.cwd === "string" && c.cwd !== "" && c.cwd === d.cwd;
-  const baseSame = !c.base || normalizeBase(c.base) === normalizeBase(d.base);
+  const baseSame = normalizeBase(c.base) === normalizeBase(d.base);
   if (cwdSame && baseSame) return { ok: true };
   const side = (x) => `cwd ${JSON.stringify(x.cwd ?? null)}, base ${JSON.stringify(normalizeBase(x.base))}`;
-  const remedy = `stop the other daemon (node scripts/qa-browser.mjs stop${port ? ` --port ${port}` : " --port <n>"}) or use a different --port`;
+  const remedy = `pass the run's --qa-env or --base to the client; if this is another run, stop its daemon${port ? ` with --port ${port}` : ""} or use a different --port`;
   return {
     ok: false,
     error: `run mismatch: the daemon serves ${side(d)}, but this command comes from ${side(c)} — ${remedy}`,
@@ -281,6 +280,9 @@ export function checkRunIdentity(daemon, client, cmdName, port) {
 }
 
 const MAX_BODY = 1_000_000;
+const PROTOCOL = 1;
+const CASE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const DRAIN_TIMEOUT_MS = 5_000;
 
 // A target matched more than one element: a command must not act on a guess.
 class AmbiguousTargetError extends Error {
@@ -416,14 +418,33 @@ function runExec(args) {
   });
 }
 
-function runClient(cmd, args, PORT) {
+async function runClient(cmd, args, PORT) {
   // --ctx <name> anywhere in args routes the command to that context (lane)
   const ctx = takeFlag(args, "--ctx");
   // --port <n> anywhere in args overrides QA_BROWSER_PORT / 8787
   const portFlag = takeFlag(args, "--port");
   const port = portFlag === null ? PORT : Number(portFlag);
-  // The run identity: real cwd + the base of THIS run (QA_BASE_URL, when set).
-  const me = { cwd: realCwd(), base: process.env.QA_BASE_URL || null };
+  const base = takeFlag(args, "--base");
+  const file = takeFlag(args, "--qa-env");
+  if (base === undefined || file === undefined || ctx === undefined || !Number.isInteger(port) || port < 1 || port > 65535) {
+    console.log(JSON.stringify({ ok: false, error: "pass a value for each client option and a valid --port" }));
+    process.exit(2);
+  }
+  const fileValues = file === null ? {} : loadEnvFileOrExit(file);
+  const me = { cwd: realCwd(), base: base ?? fileValues.QA_BASE_URL ?? process.env.QA_BASE_URL ?? null };
+  if (cmd !== "status" && cmd !== "stop") {
+    // Check before sending a command to a daemon that may predate the server-side guard.
+    const status = await fetchStatus(port);
+    const check = checkRunIdentity(status, me, cmd, port);
+    if (status?.protocol !== PROTOCOL || !status.up || !check.ok) {
+      const error = !status
+        ? `no qa-browser daemon answered on port ${port}`
+        : status.protocol !== PROTOCOL ? "daemon protocol differs — restart it with the matching qa-browser.mjs"
+          : !check.ok ? check.error : "daemon is not ready";
+      console.log(JSON.stringify({ ok: false, error }));
+      process.exit(1);
+    }
+  }
   const body = JSON.stringify({ cmd, args, ctx, cwd: me.cwd, base: me.base });
   const req = http.request(
     { host: "127.0.0.1", port, path: "/cmd", method: "POST", headers: { "content-type": "application/json" } },
@@ -461,7 +482,7 @@ function runClient(cmd, args, PORT) {
           }
         }
         console.log(data);
-        process.exit(answer?.ok ? 0 : 1);
+        process.exitCode = answer?.ok ? 0 : 1;
       });
     }
   );
@@ -472,219 +493,51 @@ function runClient(cmd, args, PORT) {
   req.end(body);
 }
 
-/* ---------------------------------- daemon --------------------------------- */
-async function serve(args, PORT) {
-  let values;
+/* -------------------------- browser commands ---------------------------- */
+const toSec = (ms) => ms / 1000;
+
+export async function dragPointer(entry, start, beforeScroll, locateDestination, steps, waitForFrame) {
+  const { mouse } = entry.page;
+  const move = async (point, options = undefined) => {
+    await mouse.move(point.x, point.y, options);
+    entry.mouse = { ...point, down: entry.mouse?.down ?? false };
+  };
+  await move(start);
+  await mouse.down();
+  entry.mouse.down = true;
+  let failed = false;
+  let end;
   try {
-    ({ values } = parseArgs({
-      args,
-      options: {
-        headless: { type: "boolean", default: false },
-        port: { type: "string", default: String(PORT) },
-        base: { type: "string" },
-        browser: { type: "string", default: "chromium" },
-        "qa-env": { type: "string" },
-      },
-    }));
+    // Start the drag while the source is still visible. Scroll and measure
+    // the destination after the browser receives the initial movement.
+    const nudge = (delta) => Math.max(-12, Math.min(12, delta / 2));
+    await move({ x: start.x + nudge(beforeScroll.x - start.x), y: start.y + nudge(beforeScroll.y - start.y) });
+    end = await locateDestination();
+    await move(end, { steps });
+    await waitForFrame(entry.page);
   } catch (e) {
-    console.error(`qa-browser serve: ${e.message}`);
-    console.error("usage: qa-browser.mjs serve [--headless] [--port 8787] [--base <url>] [--browser chromium|firefox|webkit] [--qa-env <file>]");
-    process.exit(2);
-  }
-
-  // Parse the env file first: a bad file must fail before the port is bound or a browser starts.
-  const fileEnv = values["qa-env"] === undefined ? {} : loadEnvFileOrExit(values["qa-env"]);
-  // Base precedence: --base > QA_BASE_URL in the env file > QA_BASE_URL in process.env.
-  if (values.base === undefined) values.base = fileEnv.QA_BASE_URL || process.env.QA_BASE_URL || "";
-
-  // Order: options -> listen -> Playwright -> browser -> ready banner. A busy port
-  // must fail before any browser exists, and without Playwright installed.
-  if (!["chromium", "firefox", "webkit"].includes(values.browser)) {
-    console.error(JSON.stringify({
-      ok: false,
-      error: `unknown --browser "${values.browser}" — use chromium, firefox, or webkit`,
-    }));
-    process.exit(2);
-  }
-
-  // The run this daemon serves: real cwd and normalised base (see checkRunIdentity).
-  const runCwd = (() => { try { return fs.realpathSync(process.cwd()); } catch { return process.cwd(); } })();
-  const runBase = normalizeBase(values.base);
-  const runInfo = () => ({ cwd: runCwd, base: runBase });
-
-  const STATE_DIR = process.env.QA_STATE_DIR || ".qa-state";
-  const SHOT_DIR = process.env.QA_SHOT_DIR || ".qa-shots";
-  // Video is on by default; QA_VIDEO_DIR=off disables it ("" means off below).
-  const VIDEO_DIR = process.env.QA_VIDEO_DIR === "off" ? "" : process.env.QA_VIDEO_DIR || ".qa-videos";
-  // One timestamp folder per daemon run (local time), so a later run never
-  // overwrites the videos or clips of an earlier one.
-  const VIDEO_RUN = (() => {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
-  })();
-  const VIDEO_SIZE = { width: 1280, height: 720 }; // matches the default viewport; Playwright's own default is a smaller 800x800 fit
-  const NET_BUF = requireNumber("QA_NET_BUF", 200);
-  const CMD_TIMEOUT_MS = requireNumber("QA_CMD_TIMEOUT_MS", 30000);
-  const LOAD_STATES = ["load", "domcontentloaded", "networkidle"];
-
-  // Path helpers: reject traversal and absolute escapes so a compromised plan
-  // cannot read/write arbitrary files via screenshot/save-state/new-context.
-  function ensureInside(base, target) {
-    const realBase = path.resolve(base);
-    const realTarget = path.resolve(target);
-    const rel = path.relative(realBase, realTarget);
-    if (rel.startsWith("..") || path.isAbsolute(rel)) {
-      throw new Error(`path "${target}" escapes allowed directory "${base}"`);
-    }
-  }
-
-  function resolveShotPath(p, callerCwd) {
-    if (!p) throw new Error("screenshot <path>");
-    const abs = path.resolve(callerCwd || ".", p);
-    ensureInside(callerCwd || ".", abs);
-    return abs;
-  }
-
-  // A configured directory: absolute as given, relative to the CALLER's cwd otherwise.
-  function fromCaller(dir, callerCwd) {
-    return path.isAbsolute(dir) ? dir : path.resolve(callerCwd || ".", dir);
-  }
-
-  function resolveStatePath(name, callerCwd) {
-    if (!name || /[\\/]/.test(name) || name === ".." || name.startsWith(".")) {
-      throw new Error(`invalid state name "${name}"`);
-    }
-    const dir = fromCaller(STATE_DIR, callerCwd);
-    const p = path.join(dir, `${name}.json`);
-    ensureInside(dir, p);
-    return p;
-  }
-
-  let browser = null; // launched after listen; `ready` turns true once it is up
-  let ready = false;
-  const contexts = new Map();
-  const pendingContexts = new Map();
-  let active = "default";
-  let browserDead = false;
-  let stopping = false;
-
-  function withTimeout(p, cmdName, ms = CMD_TIMEOUT_MS) {
-    let timer;
-    const timeout = new Promise((_, rej) => {
-      timer = setTimeout(() => rej(new Error(`${cmdName} timed out after ${ms}ms`)), ms);
-    });
-    const watched = p.finally(() => clearTimeout(timer));
-    // Swallow late rejections of the watched promise once the race has been
-    // decided by the timeout — otherwise they become unhandled rejections.
-    watched.catch(() => {});
-    return Promise.race([watched, timeout]);
-  }
-
-  function resolveVideoDir(name, callerCwd) {
-    return path.join(fromCaller(VIDEO_DIR, callerCwd), VIDEO_RUN, name.replace(/[^\w.-]/g, "_"));
-  }
-
-  // Timeline offsets are reported in seconds; Date.now() differences are whole ms.
-  const toSec = (ms) => ms / 1000;
-
-  // Close one context and return its finished video path (null when video is off).
-  // The video file is complete only after ctx.close() resolves.
-  async function closeContext(entry) {
-    const video = entry.page.video();
-    try { await entry.ctx.close(); } catch { /* already closed */ }
-    if (!video) return null;
-    try { return await video.path(); } catch (e) {
-      console.error(`video path unavailable: ${e.message}`);
-      return null;
-    }
-  }
-
-  // Clip list for one context. Open segments end at the next marker or endMs.
-  // Offsets are seconds into the video.
-  function clipsOf(entry, endMs) {
-    return entry.cases.map((c, i) => {
-      const end = c.endAt ?? entry.cases[i + 1]?.at ?? endMs;
-      const startSec = toSec(c.at - entry.startedAt);
-      const endSec = toSec(end - entry.startedAt);
-      return { id: c.id, label: c.label, startSec, endSec, durationSec: toSec(end - c.at) };
-    });
-  }
-
-  // Ring buffer: keep the newest NET_BUF items.
-  function pushBounded(arr, item) {
-    arr.push(item);
-    if (arr.length > NET_BUF) arr.shift();
-  }
-
-  // Close a context, then return its finished video path and its case clips.
-  async function finishContext(entry) {
-    const endMs = Date.now();
-    const videoPath = await closeContext(entry);
-    return { path: videoPath, clips: clipsOf(entry, endMs) };
-  }
-
-  async function makeContext(name, stateName, callerCwd) {
-    const opts = {};
-    if (stateName) {
-      const p = resolveStatePath(stateName, callerCwd);
-      if (!fs.existsSync(p)) throw new Error(`no saved state "${stateName}"`);
-      opts.storageState = p;
-    }
-    if (VIDEO_DIR) {
-      opts.recordVideo = { dir: resolveVideoDir(name, callerCwd), size: VIDEO_SIZE };
-    }
-    let ctx;
+    failed = true;
+    throw e;
+  } finally {
     try {
-      ctx = await browser.newContext(opts);
-      const page = await ctx.newPage();
-      // startedAt is taken after newPage resolves: the video starts at page
-      // creation, so offsets measured from here fall at or just after the true
-      // start — a clip starts slightly early, never late.
-      const entry = { ctx, page, consoleErrors: [], requests: [], routes: [], startedAt: Date.now(), cases: [], activeCase: null };
-      page.on("console", (m) => {
-        if (m.type() !== "error") return;
-        pushBounded(entry.consoleErrors, m.text());
-      });
-      page.on("pageerror", (e) => pushBounded(entry.consoleErrors, `pageerror: ${e.message}`));
-      const requestCases = new WeakMap();
-      page.on("request", (request) => requestCases.set(request, entry.activeCase?.id ?? null));
-      page.on("response", (response) => {
-        const request = response.request();
-        pushBounded(entry.requests, {
-          method: request.method(),
-          url: response.url(),
-          status: response.status(),
-          at: Date.now(),
-          caseId: requestCases.get(request) ?? null,
-        });
-      });
-      contexts.set(name, entry);
-      return entry;
+      await mouse.up();
+      entry.mouse.down = false;
     } catch (e) {
-      if (ctx) try { ctx.close().catch(() => {}); } catch { /* ignore */ }
-      throw e;
+      if (!failed) throw e;
+      console.error(`drag cleanup failed: ${e.message}`);
     }
   }
+  await waitForFrame(entry.page);
+  return end;
+}
 
-  // Serialize context creation per name so concurrent serial commands (or lanes
-  // that accidentally omit --ctx) cannot create duplicate contexts for the same
-  // name and orphan the first one.
-  async function getOrCreateContext(name, callerCwd) {
-    const existing = contexts.get(name);
-    if (existing) return existing;
-    let pending = pendingContexts.get(name);
-    if (!pending) {
-      pending = makeContext(name, null, callerCwd).finally(() => pendingContexts.delete(name));
-      pendingContexts.set(name, pending);
-    }
-    return pending;
-  }
+function createPageHandlers({ base, fileEnv, resolveShotPath }) {
+  const LOAD_STATES = ["load", "domcontentloaded", "networkidle"];
 
   function resolveUrl(u) {
     if (/^https?:\/\//.test(u)) return u;
-    if (!values.base) throw new Error(`relative url "${u}" but no --base set`);
-    return new URL(u, values.base).href;
+    if (!base) throw new Error(`relative url "${u}" but no --base set`);
+    return new URL(u, base).href;
   }
 
   // Mandatory explicit prefixes — no heuristic guessing between text and selectors.
@@ -736,12 +589,17 @@ async function serve(args, PORT) {
     return n;
   }
   // Centre of the target's box (+ offset), in page viewport pixels; scrolls it into view first.
-  async function targetPoint(page, target, at) {
-    const loc = await resolveUnique(page, target);
-    await loc.scrollIntoViewIfNeeded({ timeout: 10_000 });
+  async function locatorPoint(loc, target, at) {
     const box = await loc.boundingBox();
     if (!box) throw new Error(`target "${target}" has no bounding box (hidden or detached)`);
     return { x: box.x + box.width / 2 + (at?.dx ?? 0), y: box.y + box.height / 2 + (at?.dy ?? 0) };
+  }
+  async function scrollToPoint(loc, target, at) {
+    await loc.scrollIntoViewIfNeeded({ timeout: 10_000 });
+    return locatorPoint(loc, target, at);
+  }
+  async function targetPoint(page, target, at) {
+    return scrollToPoint(await resolveUnique(page, target), target, at);
   }
   // One animation frame on the page, so rAF-scheduled handlers run before we return.
   async function nextFrame(page) {
@@ -770,7 +628,7 @@ async function serve(args, PORT) {
 
   // Handlers receive the request's resolved context entry (null for commands
   // that need no page: status, stop, new-context) and the caller's cwd.
-  const handlers = {
+  return {
     async goto(args, entry) {
       const a = [...args];
       const until = takeFlag(a, "--until") ?? "networkidle";
@@ -864,17 +722,10 @@ async function serve(args, PORT) {
       const steps = takeSteps(a);
       const [from, to] = a;
       if (!from || !to) return { ok: false, error: "usage: drag <from-target> <to-target> [--steps n]" };
+      const destination = await resolveUnique(entry.page, to);
       const start = await targetPoint(entry.page, from, null);
-      const end = await targetPoint(entry.page, to, null);
-      await entry.page.mouse.move(start.x, start.y);
-      await entry.page.mouse.down();
-      // Two or more moves: the first one fires dragstart, the following ones fire dragover.
-      await entry.page.mouse.move(start.x + (end.x - start.x) / 2, start.y + (end.y - start.y) / 2, { steps });
-      await entry.page.mouse.move(end.x, end.y, { steps });
-      await nextFrame(entry.page);
-      await entry.page.mouse.up();
-      await nextFrame(entry.page);
-      entry.mouse = { ...end, down: false };
+      const beforeScroll = await locatorPoint(destination, to, null);
+      const end = await dragPointer(entry, start, beforeScroll, () => scrollToPoint(destination, to, null), steps, nextFrame);
       return { ok: true, from, to, start, end, steps };
     },
     async "assert-visible"([target], entry) {
@@ -966,7 +817,9 @@ async function serve(args, PORT) {
       return { ok: true, result };
     },
     async "case"([id, ...label], entry) {
-      if (!id) return { ok: false, error: "usage: case <id> [label...]" };
+      if (!id || !CASE_ID.test(id)) {
+        return { ok: false, error: "case ID must start with a letter or digit and contain only letters, digits, hyphens, or underscores" };
+      }
       const at = Date.now();
       const marker = { id, label: label.join(" "), at };
       entry.cases.push(marker);
@@ -980,11 +833,209 @@ async function serve(args, PORT) {
       entry.activeCase = null;
       return { ok: true, case: marker.id };
     },
+  };
+}
+
+/* --------------------------- browser runtime ----------------------------- */
+export function createBrowserRuntime(values, fileEnv) {
+  // The run this daemon serves: real cwd and normalised base (see checkRunIdentity).
+  const runCwd = realCwd();
+  const runBase = normalizeBase(values.base);
+  const runInfo = () => ({ cwd: runCwd, base: runBase });
+
+  const STATE_DIR = process.env.QA_STATE_DIR || ".qa-state";
+  const SHOT_DIR = process.env.QA_SHOT_DIR || ".qa-shots";
+  // Video is on by default; QA_VIDEO_DIR=off disables it ("" means off below).
+  const VIDEO_DIR = process.env.QA_VIDEO_DIR === "off" ? "" : process.env.QA_VIDEO_DIR || ".qa-videos";
+  // One timestamp folder per daemon run (local time), so a later run never
+  // overwrites the videos or clips of an earlier one.
+  const VIDEO_RUN = (() => {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}-${d.getMilliseconds()}-${process.pid}`;
+  })();
+  const VIDEO_SIZE = { width: 1280, height: 720 }; // matches the default viewport; Playwright's own default is a smaller 800x800 fit
+  const NET_BUF = requireNumber("QA_NET_BUF", 200);
+  const CMD_TIMEOUT_MS = requireNumber("QA_CMD_TIMEOUT_MS", 30000);
+
+  // Path helpers: reject traversal and absolute escapes so a compromised plan
+  // cannot read/write arbitrary files via screenshot/save-state/new-context.
+  function ensureInside(base, target) {
+    const realBase = path.resolve(base);
+    const realTarget = path.resolve(target);
+    const rel = path.relative(realBase, realTarget);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) {
+      throw new Error(`path "${target}" escapes allowed directory "${base}"`);
+    }
+  }
+
+  function resolveShotPath(p, callerCwd) {
+    if (!p) throw new Error("screenshot <path>");
+    const abs = path.resolve(callerCwd || ".", p);
+    ensureInside(callerCwd || ".", abs);
+    return abs;
+  }
+
+  // A configured directory: absolute as given, relative to the CALLER's cwd otherwise.
+  function fromCaller(dir, callerCwd) {
+    return path.isAbsolute(dir) ? dir : path.resolve(callerCwd || ".", dir);
+  }
+
+  function resolveStatePath(name, callerCwd) {
+    if (!name || /[\\/]/.test(name) || name === ".." || name.startsWith(".")) {
+      throw new Error(`invalid state name "${name}"`);
+    }
+    const dir = fromCaller(STATE_DIR, callerCwd);
+    const p = path.join(dir, `${name}.json`);
+    ensureInside(dir, p);
+    return p;
+  }
+
+  let browser = null; // launched after listen; `ready` turns true once it is up
+  let ready = false;
+  const contexts = new Map();
+  const pendingContexts = new Map();
+  const pendingCommands = new Set();
+  const finalizingContexts = new WeakMap();
+  const replacedVideos = [];
+  const recordingNotes = new Set();
+  let active = "default";
+  let browserDead = false;
+  let startup;
+  let shutdownResult;
+
+  function withTimeout(p, cmdName, ms = CMD_TIMEOUT_MS) {
+    let timer;
+    const timeout = new Promise((_, rej) => {
+      timer = setTimeout(() => rej(new Error(`${cmdName} timed out after ${ms}ms`)), ms);
+    });
+    const watched = p.finally(() => clearTimeout(timer));
+    // Swallow late rejections of the watched promise once the race has been
+    // decided by the timeout — otherwise they become unhandled rejections.
+    watched.catch(() => {});
+    return Promise.race([watched, timeout]);
+  }
+
+  const videoRoot = VIDEO_DIR ? path.join(fromCaller(VIDEO_DIR, runCwd), VIDEO_RUN) : null;
+  const manifestPath = videoRoot ? path.join(videoRoot, "stop.json") : null;
+
+  // Close one context and return its finished video path (null when video is off).
+  // The video file is complete only after ctx.close() resolves.
+  async function closeContext(entry) {
+    const video = entry.page.video();
+    try {
+      await entry.ctx.close();
+      if (!video) return null;
+      const file = await video.path();
+      const stats = fs.statSync(file, { throwIfNoEntry: false });
+      if (!stats?.isFile() || stats.size === 0) throw new Error(`missing or empty recording at ${file}`);
+      return file;
+    } catch (e) {
+      const message = `context finalization failed: ${e.message}`;
+      console.error(message);
+      recordingNotes.add(message);
+      return null;
+    }
+  }
+
+  // Clip list for one context. Open segments end at the next marker or endMs.
+  // Offsets are seconds into the video.
+  function clipsOf(entry, endMs) {
+    return entry.cases.map((c, i) => {
+      const end = c.endAt ?? entry.cases[i + 1]?.at ?? endMs;
+      const startSec = toSec(c.at - entry.startedAt);
+      const endSec = toSec(end - entry.startedAt);
+      return { id: c.id, label: c.label, startSec, endSec, durationSec: toSec(end - c.at) };
+    });
+  }
+
+  // Ring buffer: keep the newest NET_BUF items.
+  function pushBounded(arr, item) {
+    arr.push(item);
+    if (arr.length > NET_BUF) arr.shift();
+  }
+
+  // Close a context, then return its finished video path and its case clips.
+  function finishContext(entry) {
+    let finalization = finalizingContexts.get(entry);
+    if (!finalization) {
+      const endMs = Date.now();
+      finalization = closeContext(entry).then((videoPath) => ({ path: videoPath, clips: clipsOf(entry, endMs) }));
+      finalizingContexts.set(entry, finalization);
+    }
+    return finalization;
+  }
+
+  async function makeContext(name, stateName, callerCwd) {
+    const opts = {};
+    if (stateName) {
+      const p = resolveStatePath(stateName, callerCwd);
+      if (!fs.existsSync(p)) throw new Error(`no saved state "${stateName}"`);
+      opts.storageState = p;
+    }
+    if (videoRoot) {
+      const encoded = encodeURIComponent(name);
+      const directory = ["", ".", "..", "stop.json", "stop.json.tmp"].includes(encoded.toLowerCase())
+        ? `%${encoded.replaceAll(".", "%2E")}`
+        : encoded;
+      opts.recordVideo = { dir: path.join(videoRoot, directory), size: VIDEO_SIZE };
+    }
+    let ctx;
+    try {
+      ctx = await browser.newContext(opts);
+      const page = await ctx.newPage();
+      if (shutdownResult) throw new Error("daemon stopping");
+      // startedAt is taken after newPage resolves: the video starts at page
+      // creation, so offsets measured from here fall at or just after the true
+      // start — a clip starts slightly early, never late.
+      const entry = { ctx, page, consoleErrors: [], requests: [], routes: [], startedAt: Date.now(), cases: [], activeCase: null };
+      page.on("console", (m) => {
+        if (m.type() !== "error") return;
+        pushBounded(entry.consoleErrors, m.text());
+      });
+      page.on("pageerror", (e) => pushBounded(entry.consoleErrors, `pageerror: ${e.message}`));
+      const requestCases = new WeakMap();
+      page.on("request", (request) => requestCases.set(request, entry.activeCase?.id ?? null));
+      page.on("response", (response) => {
+        const request = response.request();
+        pushBounded(entry.requests, {
+          method: request.method(),
+          url: response.url(),
+          status: response.status(),
+          at: Date.now(),
+          caseId: requestCases.get(request) ?? null,
+        });
+      });
+      contexts.set(name, entry);
+      return entry;
+    } catch (e) {
+      if (ctx) try { ctx.close().catch(() => {}); } catch { /* ignore */ }
+      throw e;
+    }
+  }
+
+  // Serialize context creation per name so concurrent serial commands (or lanes
+  // that accidentally omit --ctx) cannot create duplicate contexts for the same
+  // name and orphan the first one.
+  async function getOrCreateContext(name, callerCwd) {
+    const existing = contexts.get(name);
+    if (existing) return existing;
+    let pending = pendingContexts.get(name);
+    if (!pending) {
+      pending = makeContext(name, null, callerCwd).finally(() => pendingContexts.delete(name));
+      pendingContexts.set(name, pending);
+    }
+    return pending;
+  }
+
+  const handlers = {
+    ...createPageHandlers({ base: values.base, fileEnv, resolveShotPath }),
     async "new-context"([name = "default", stateName], _entry, callerCwd) {
       const old = contexts.get(name);
       let replaced = null;
       if (old) {
         replaced = await finishContext(old);
+        if (replaced.path) replacedVideos.push({ context: name, ...replaced });
         contexts.delete(name);
       }
       await makeContext(name, stateName, callerCwd);
@@ -1036,15 +1087,17 @@ async function serve(args, PORT) {
     async status() {
       return {
         ok: true,
-        up: ready && !browserDead && !stopping,
+        up: ready && !browserDead && !shutdownResult,
         ...(ready ? {} : { starting: true }),
+        protocol: PROTOCOL,
         pid: process.pid,
         headed: !values.headless,
         base: runBase,
         cwd: runCwd,
         port: Number(values.port),
-        videoDir: VIDEO_DIR || null,
-        videoRun: VIDEO_DIR ? VIDEO_RUN : null,
+        videoDir: videoRoot,
+        videoRun: videoRoot ? VIDEO_RUN : null,
+        manifest: manifestPath,
         browser: browser ? browser.isConnected() : false,
         contexts: [...contexts.keys()].map((n) => {
           let url = null;
@@ -1053,26 +1106,68 @@ async function serve(args, PORT) {
         }),
       };
     },
-    async stop() {
-      stopping = true;
-      // Close contexts first (not just the browser): this finalizes each video
-      // file, so the paths in the response are complete when `stop` returns.
-      const videos = [];
-      for (const [name, entry] of contexts) {
-        const { path: p, clips } = await finishContext(entry);
-        if (p) videos.push({ context: name, path: p, clips });
-      }
-      contexts.clear();
-      setTimeout(async () => {
-        try { await browser.close(); } catch { /* already gone */ }
-        process.exit(0);
-      }, 100);
-      return { ok: true, stopped: true, videos };
-    },
   };
 
-  const NO_AUTOSHOT = new Set(["screenshot", "console-errors", "stop", "status"]);
-  const NO_CONTEXT = new Set(["status", "stop", "new-context"]);
+  const NO_AUTOSHOT = new Set(["screenshot", "console-errors"]);
+  const NO_CONTEXT = new Set(["new-context", "use-context"]);
+
+  function shutdown() {
+    if (!shutdownResult) shutdownResult = finalizeRun();
+    return shutdownResult;
+  }
+
+  async function finalizeRun() {
+    // Timed-out commands still own their operations. Give them a bounded drain
+    // before closing their contexts, which also cancels unfinished page calls.
+    await Promise.allSettled([startup]);
+    try {
+      await withTimeout(Promise.allSettled(pendingCommands), "drain commands", DRAIN_TIMEOUT_MS);
+    } catch (e) {
+      console.error(e.message);
+    }
+    const videos = new Map();
+    for (const [name, entry] of contexts) {
+      try {
+        const video = await finishContext(entry);
+        if (video.path) videos.set(video.path, { context: name, ...video });
+      } catch (e) {
+        const message = `cannot finalize context ${name}: ${e.message}`;
+        console.error(message);
+        recordingNotes.add(message);
+      }
+    }
+    contexts.clear();
+    for (const video of replacedVideos) videos.set(video.path, video);
+    const result = {
+      ok: true, stopped: true, videos: [...videos.values()], manifest: manifestPath,
+      ...(recordingNotes.size > 0 && { notes: [...recordingNotes] }),
+    };
+    if (manifestPath) {
+      try {
+        fs.mkdirSync(videoRoot, { recursive: true });
+        fs.writeFileSync(`${manifestPath}.tmp`, `${JSON.stringify(result)}\n`);
+        fs.renameSync(`${manifestPath}.tmp`, manifestPath);
+      } catch (e) {
+        console.error(`cannot save clip manifest: ${e.message}`);
+        result.ok = false;
+        result.error = `cannot save clip manifest: ${e.message}`;
+      }
+    }
+    try { await browser?.close(); } catch (e) { console.error(`browser close failed: ${e.message}`); }
+    return result;
+  }
+
+  function start(launch) {
+    startup = launch().then((instance) => {
+      browser = instance;
+      browser.on("disconnected", () => {
+        browserDead = true;
+        if (!shutdownResult) console.error(JSON.stringify({ ok: false, error: "browser disconnected" }));
+      });
+      ready = true;
+    });
+    return startup;
+  }
 
   // Loopback contract: the bundled Node client sends no Origin/Referer, a
   // loopback Host, and content-type application/json. Anything else is a
@@ -1116,95 +1211,128 @@ async function serve(args, PORT) {
     return p;
   }
 
-  const server = http.createServer(async (req, res) => {
-      let body = "";
-      let tooBig = false;
-      req.on("data", (c) => {
-        body += c;
-        if (body.length > MAX_BODY && !tooBig) {
-          tooBig = true;
-          res.setHeader("content-type", "application/json");
-          res.statusCode = 413;
-          res.end(JSON.stringify({ ok: false, error: `request body too large (>${MAX_BODY} bytes)`, run: runInfo() }));
-          req.destroy();
-        }
-      });
-      req.on("end", async () => {
-        if (tooBig) return;
-        const started = Date.now();
-        let out, cmdName, entry = null, callerCwd = null;
-        if (!isLocalClient(req)) {
-          res.statusCode = 403;
-          res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify({ ok: false, error: "rejected: daemon accepts only its local client (loopback Host, no Origin/Referer, content-type application/json)", run: runInfo() }));
-          return;
-        }
-        try {
-          const parsed = JSON.parse(body);
-          cmdName = parsed.cmd;
-          callerCwd = parsed.cwd;
-          const cmdArgs = parsed.args || [];
-          const ctxName = parsed.ctx || null;
-          // Run identity, BEFORE any command runs: a refused command has no side effect.
-          const identity = ready
-            ? checkRunIdentity(runInfo(), { cwd: parsed.cwd, base: parsed.base || null }, cmdName, Number(values.port))
-            : { ok: true };
+  function dispatch({ cmd, args = [], ctx = null, cwd, base }) {
+    if (cmd === "status") return handlers.status();
+    if (cmd === "stop") return shutdown();
+    if (!ready) return { ok: false, error: "daemon is starting" };
+    const identity = checkRunIdentity(runInfo(), { cwd, base }, cmd, Number(values.port));
+    if (!identity.ok) return { ...identity, runRefused: true };
+    if (shutdownResult) return { ok: false, error: "daemon stopping" };
+    if (browserDead) return { ok: false, error: "browser process gone — restart the daemon" };
+    if (!Object.hasOwn(handlers, cmd)) return { ok: false, error: `unknown command "${cmd}"` };
+    if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
+      return { ok: false, error: "command arguments must be strings" };
+    }
 
-          if (!ready && cmdName !== "status") {
-            out = { ok: false, error: "daemon is starting" };
-          } else if (!identity.ok) {
-            out = { ok: false, error: identity.error, runRefused: true };
-          } else if (browserDead && cmdName !== "status") {
-            out = { ok: false, error: "browser process gone — restart the daemon" };
-          } else if (stopping && cmdName !== "stop") {
-            out = { ok: false, error: "daemon stopping" };
-          } else if (!handlers[cmdName]) {
-            out = { ok: false, error: `unknown command "${cmdName}"` };
-          } else if (!NO_CONTEXT.has(cmdName)) {
-            const resolved = await resolveEntry(ctxName, callerCwd);
-            entry = resolved.entry ?? null;
-            if (resolved.error) out = { ok: false, error: resolved.error };
-            else out = await withTimeout(handlers[cmdName](cmdArgs, entry, callerCwd), cmdName);
-          } else {
-            out = await withTimeout(handlers[cmdName](cmdArgs, null, callerCwd), cmdName);
-          }
-        } catch (e) {
-          if (e instanceof AmbiguousTargetError) {
-            console.error(e.message);
-            out = { ok: false, error: e.message, target: e.target, count: e.count, remedy: e.remedy };
-          } else {
-            console.error(e.stack || e.message);
-            out = { ok: false, error: e.message };
-            if (/timed out after \d+ms$/.test(e.message)) out.timedOut = true;
-          }
-        }
-        // auto-screenshot on any failure, so evidence exists without an extra call.
-        // Skipped for timeouts: the page is stuck in whatever timed out, so the
-        // screenshot would either block or show nothing useful.
-        if (out && out.ok === false && !out.timedOut && !NO_AUTOSHOT.has(cmdName) && entry && !browserDead) {
-          try {
-            out.screenshot = await autoScreenshot(entry, cmdName, callerCwd);
-          } catch { /* page may be gone; ignore */ }
-        }
-        if (out && cmdName) {
-          out.cmd = cmdName;
-          out.elapsedMs = Date.now() - started;
-        }
-        // Every answer carries the run it came from: the client checks it (an older
-        // daemon has no check of its own, and the client then reports "no run identity").
-        if (out) out.run = runInfo();
-        res.setHeader("content-type", "application/json");
-        // eval can return unserializable values (BigInt, circular) — a throw
-        // here, inside an async listener, would kill the daemon and all lanes.
-        let payload;
-        try {
-          payload = JSON.stringify(out);
-        } catch {
-          payload = JSON.stringify({ ok: false, cmd: cmdName ?? null, error: "response not serializable (eval result?)" });
-        }
-        res.end(payload);
-      });
+    const operation = async () => {
+      const resolved = NO_CONTEXT.has(cmd) ? {} : await resolveEntry(ctx, cwd);
+      if (resolved.error) return { ok: false, error: resolved.error };
+      const entry = resolved.entry ?? null;
+      let result;
+      try {
+        result = await handlers[cmd](args, entry, cwd);
+      } catch (e) {
+        console.error(e.stack || e.message);
+        result = { ok: false, error: e.message };
+        if (e instanceof AmbiguousTargetError) Object.assign(result, { target: e.target, count: e.count, remedy: e.remedy });
+      }
+      if (!result.ok && !NO_AUTOSHOT.has(cmd) && entry && !browserDead) {
+        try { result.screenshot = await autoScreenshot(entry, cmd, cwd); }
+        catch (e) { console.error(`failure screenshot unavailable: ${e.message}`); }
+      }
+      return result;
+    };
+    const task = operation();
+    pendingCommands.add(task);
+    const removeTask = () => pendingCommands.delete(task);
+    task.then(removeTask, removeTask);
+    return withTimeout(task, cmd);
+  }
+
+  return { runInfo, isLocalClient, dispatch, shutdown, start };
+}
+
+/* ---------------------------- HTTP transport ---------------------------- */
+function createCommandServer({ runInfo, isLocalClient, dispatch }) {
+  const server = http.createServer((req, res) => {
+    const send = (out, status = 200) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      let payload;
+      try { payload = JSON.stringify({ ...out, run: runInfo() }); }
+      catch { payload = JSON.stringify({ ok: false, error: "response not serializable (eval result?)", run: runInfo() }); }
+      res.end(payload);
+    };
+    if (!isLocalClient(req)) {
+      send({ ok: false, error: "rejected: daemon accepts only its local client (loopback Host, no Origin/Referer, content-type application/json)" }, 403);
+      req.resume();
+      return;
+    }
+    let bytes = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      if (bytes > MAX_BODY) return;
+      bytes += chunk.length;
+      if (bytes > MAX_BODY) send({ ok: false, error: `request body too large (>${MAX_BODY} bytes)` }, 413);
+      else chunks.push(chunk);
+    });
+    req.on("error", (e) => console.error(`command request failed: ${e.message}`));
+    req.on("end", async () => {
+      if (bytes > MAX_BODY) return;
+      const started = Date.now();
+      let cmd;
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        cmd = parsed.cmd;
+        const answer = await dispatch(parsed);
+        send({ ...answer, cmd, elapsedMs: Date.now() - started });
+      } catch (e) {
+        console.error(e.stack || e.message);
+        send({ ok: false, cmd, elapsedMs: Date.now() - started, error: e.message,
+          ...(/timed out after \d+ms$/.test(e.message) && { timedOut: true }) });
+      }
+      // close() waits for in-flight responses, including other callers of stop().
+      if (cmd === "stop" && server.listening) server.close();
+    });
   });
+  return server;
+}
+
+async function serve(args, PORT) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args,
+      options: {
+        headless: { type: "boolean", default: false },
+        port: { type: "string", default: String(PORT) },
+        base: { type: "string" },
+        browser: { type: "string", default: "chromium" },
+        "qa-env": { type: "string" },
+      },
+    }));
+  } catch (e) {
+    console.error(`qa-browser serve: ${e.message}`);
+    console.error("usage: qa-browser.mjs serve [--headless] [--port 8787] [--base <url>] [--browser chromium|firefox|webkit] [--qa-env <file>]");
+    process.exit(2);
+  }
+
+  // Parse the env file first: a bad file must fail before the port is bound or a browser starts.
+  const fileEnv = values["qa-env"] === undefined ? {} : loadEnvFileOrExit(values["qa-env"]);
+  // Base precedence: --base > QA_BASE_URL in the env file > QA_BASE_URL in process.env.
+  if (values.base === undefined) values.base = fileEnv.QA_BASE_URL ?? process.env.QA_BASE_URL ?? "";
+
+  // Order: options -> listen -> Playwright -> browser -> ready banner. A busy port
+  // must fail before any browser exists, and without Playwright installed.
+  if (!["chromium", "firefox", "webkit"].includes(values.browser)) {
+    console.error(JSON.stringify({
+      ok: false,
+      error: `unknown --browser "${values.browser}" — use chromium, firefox, or webkit`,
+    }));
+    process.exit(2);
+  }
+
+  const runtime = createBrowserRuntime(values, fileEnv);
+  const server = createCommandServer(runtime);
 
   // 1. listen. A busy port ends here: no Playwright import, no browser.
   const port = Number(values.port);
@@ -1242,42 +1370,38 @@ async function serve(args, PORT) {
     process.exit(1);
   });
 
-  // Never leave an orphaned browser when the daemon is killed.
+  let interrupted = false;
   for (const sig of ["SIGINT", "SIGTERM"]) {
-    process.on(sig, () => {
-      stopping = true;
-      (browser ? browser.close() : Promise.resolve()).catch(() => { /* already gone */ }).finally(() => process.exit(0));
+    process.on(sig, async () => {
+      interrupted = true;
+      const result = await runtime.shutdown();
+      if (!result.ok) process.exitCode = 1;
+      if (server.listening) server.close();
     });
   }
 
-  // 2. Playwright and the browser. Requests that arrive now get "daemon is starting".
-  let pw;
+  // Requests are rejected while Playwright starts. The shutdown operation can wait for launch.
   try {
-    pw = await import("playwright");
-  } catch {
-    console.error(JSON.stringify({
-      ok: false,
-      error: "playwright not found — copy this script into the target project, then: npm i -D playwright && npx playwright install chromium",
-    }));
-    process.exit(1);
-  }
-  try {
-    browser = await pw[values.browser].launch({ headless: values.headless }); // headed by default → visible
+    await runtime.start(async () => {
+      let pw;
+      try {
+        pw = await import("playwright");
+      } catch (e) {
+        throw new Error("playwright not found — copy this script into the target project, then: npm i -D playwright && npx playwright install chromium", { cause: e });
+      }
+      return pw[values.browser].launch({ headless: values.headless });
+    });
   } catch (e) {
     console.error(JSON.stringify({ ok: false, error: `browser launch failed: ${e.message}` }));
-    process.exit(1);
+    process.exitCode = 1;
+    if (server.listening) server.close();
+    return;
   }
-  browser.on("disconnected", () => {
-    browserDead = true;
-    console.error(JSON.stringify({ ok: false, error: "browser disconnected" }));
-    for (const entry of contexts.values()) {
-      try { entry.ctx.close().catch(() => {}); } catch { /* already gone */ }
-    }
-  });
-  ready = true;
 
   // 3. ready: the one startup banner
-  console.log(JSON.stringify({ ok: true, serving: port, headed: !values.headless, base: values.base || null }));
+  if (!interrupted) {
+    console.log(JSON.stringify({ ok: true, serving: port, headed: !values.headless, base: values.base || null }));
+  }
 }
 
 
@@ -1292,7 +1416,7 @@ async function main() {
   // env-check and exec are local: no daemon, no HTTP, no Playwright.
   if (cmd === "env-check") runEnvCheck(args);
   else if (cmd === "exec") runExec(args);
-  else if (cmd !== "serve") runClient(cmd, args, PORT);
+  else if (cmd !== "serve") await runClient(cmd, args, PORT);
   else await serve(args, PORT);
 }
 

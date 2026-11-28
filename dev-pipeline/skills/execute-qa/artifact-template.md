@@ -5,7 +5,7 @@
 
 ### Run <n> — YYYY-MM-DD, commit `<sha>`, environment <URL>
 
-> **Video:** full `<path>`; clips: CASE-01 `<path>`, CASE-02 `<path>` …     ← only when the run recorded video
+> **Video:** manifest `<path>`; full `<path>`; clips: CASE-01 `<path>` …     ← only when the run recorded video
 
 | Case | Verdict | Evidence / Notes |
 |---|---|---|

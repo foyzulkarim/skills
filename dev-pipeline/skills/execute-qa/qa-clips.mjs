@@ -8,7 +8,8 @@
  *   <stop.json>   the JSON line printed by `qa-browser.mjs stop` ({"videos":[...]}),
  *                 or by a `new-context` that replaced a context ({"replacedVideo",
  *                 "replacedClips"}). Pass "-" to read one from stdin.
- *   --verdict     one per clip: CASE-01=PASS, CASE-02="PASS (judged)", CASE-03=FAIL, CASE-04=PARTIAL.
+ *   --verdict     one per case: PASS, PASS (judged), FAIL, PARTIAL, or SKIPPED.
+ *                 Skipped case segments are listed without producing a clip.
  *                 A clip without a verdict, or an unknown verdict, is a usage error —
  *                 a clip never speaks a wrong verdict or no verdict.
  *   --out <dir>   write clips here instead of <video dir>/clips/.
@@ -17,7 +18,7 @@
  * bottom, and a spoken "<ID>: <label>. <verdict text>." at the start.
  *
  * Checks before any work:
- *   - ffmpeg missing → exit 1, nothing cut (keep the full video).
+ *   - FFmpeg, drawtext, or requested codecs unavailable → exit 1, keep the full video.
  *   - audio needs macOS (process.platform darwin) and `say` on PATH; otherwise,
  *     or with QA_CLIP_AUDIO=off, clips are cut silent and a note says why.
  *
@@ -29,6 +30,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 // Verdict names as in SKILL.md's verdict table → spoken text. Matched
@@ -38,10 +40,12 @@ const VERDICTS = [
   ["PASS (judged)", "Passed, by judgment."],
   ["FAIL", "Failed."],
   ["PARTIAL", "Partial. Needs review."],
+  ["SKIPPED", null],
 ];
 const SPOKEN = Object.fromEntries(VERDICTS);
 const canonical = (v) => VERDICTS.find(([k]) => k.toUpperCase() === v.toUpperCase())?.[0];
 const FONT = "/System/Library/Fonts/Supplemental/Arial.ttf";
+const CASE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 function fail(error) {
   console.log(JSON.stringify({ ok: false, error }));
@@ -63,7 +67,7 @@ function parseArgs(argv) {
       const eq = v.indexOf("=");
       if (eq < 1) fail(`bad --verdict "${v}" — use <ID>=<VERDICT>`);
       const verdict = canonical(v.slice(eq + 1).trim().replace(/\s+/g, " "));
-      if (!verdict) fail(`unknown verdict "${v.slice(eq + 1)}" — use one of: PASS, PASS (judged), FAIL, PARTIAL`);
+      if (!verdict) fail(`unknown verdict "${v.slice(eq + 1)}" — use one of: ${VERDICTS.map(([name]) => name).join(", ")}`);
       verdicts.set(v.slice(0, eq).trim(), verdict);
     } else if (a === "--out") {
       out = argv[++i];
@@ -86,14 +90,22 @@ function readVideos(file) {
   }
   // A captured stdout can hold more than one JSON line; use the ones that carry videos.
   const videos = [];
+  const addVideo = (filename, clips) => {
+    if (typeof filename !== "string" || !Array.isArray(clips)) fail(`invalid video metadata in ${file}`);
+    videos.push({ path: path.resolve(filename), clips });
+  };
   for (const line of raw.split("\n").filter((l) => l.trim())) {
     let o;
     try { o = JSON.parse(line); } catch (e) {
       console.error(`skipping non-JSON line in ${file}: ${e.message}`);
       continue;
     }
-    for (const v of o.videos || []) if (v.path) videos.push({ path: v.path, clips: v.clips || [] });
-    if (o.replacedVideo) videos.push({ path: o.replacedVideo, clips: o.replacedClips || [] });
+    if (!o || typeof o !== "object") continue;
+    if (o.videos !== undefined && !Array.isArray(o.videos)) fail(`invalid video metadata in ${file}`);
+    for (const video of o.videos || []) {
+      if (video?.path) addVideo(video.path, video.clips ?? []);
+    }
+    if (o.replacedVideo) addVideo(o.replacedVideo, o.replacedClips ?? []);
   }
   return videos;
 }
@@ -115,8 +127,6 @@ function durationSec(file) {
 const { inputs, verdicts, out } = parseArgs(process.argv.slice(2));
 const notes = [];
 
-if (!onPath("ffmpeg")) fail("ffmpeg not found — keep the full video only and say so in the run notes");
-
 let audio = true;
 if (process.env.QA_CLIP_AUDIO === "off") { audio = false; notes.push("audio off: QA_CLIP_AUDIO=off"); }
 else if (process.platform !== "darwin") { audio = false; notes.push(`audio off: needs macOS, this is ${process.platform}`); }
@@ -124,28 +134,61 @@ else if (!onPath("say")) { audio = false; notes.push("audio off: `say` not found
 const probe = onPath("ffprobe");
 if (audio && !probe) notes.push("ffprobe not found: narration length is not checked");
 
-const videos = inputs.flatMap(readVideos);
+const videos = [...new Map(inputs.flatMap(readVideos).map((video) => [video.path, video])).values()];
 if (!videos.length) fail("no videos in the input — was video off (QA_VIDEO_DIR=off)?");
 
-// Every clip needs a verdict before anything is cut.
-const missing = videos.flatMap((v) => v.clips).filter((c) => !verdicts.has(c.id)).map((c) => c.id);
+// Validate every segment before creating files. A skipped segment needs no usable duration.
+const caseIds = new Set();
+for (const video of videos) {
+  for (const clip of video.clips) {
+    if (typeof clip?.id !== "string" || !CASE_ID.test(clip.id)) fail("invalid case ID in video metadata");
+    caseIds.add(clip.id);
+    if (verdicts.get(clip.id) === "SKIPPED") continue;
+    if (clip.label !== undefined && typeof clip.label !== "string") fail(`invalid clip label for ${clip.id}`);
+    if (!Number.isFinite(clip.startSec) || clip.startSec < 0 || !Number.isFinite(clip.durationSec) || clip.durationSec <= 0) {
+      fail(`invalid clip offsets for ${clip.id}`);
+    }
+  }
+}
+const missing = [...caseIds].filter((id) => !verdicts.has(id));
 if (missing.length) fail(`no --verdict for: ${missing.join(", ")}`);
+const skipped = [...caseIds].filter((id) => verdicts.get(id) === "SKIPPED");
+if (skipped.length) notes.push(`no clip for skipped cases: ${skipped.join(", ")}`);
+
+function ffmpegFeatures(kind) {
+  const result = spawnSync("ffmpeg", ["-hide_banner", `-${kind}`], { encoding: "utf8" });
+  if (result.error?.code === "ENOENT") fail("ffmpeg not found — keep the full video only");
+  if (result.error || result.status !== 0) fail(`cannot inspect FFmpeg ${kind}: ${result.error?.message || result.stderr.trim()}`);
+  return result.stdout;
+}
+
+if (caseIds.size > skipped.length) {
+  const filters = ffmpegFeatures("filters");
+  const encoders = ffmpegFeatures("encoders");
+  if (!/^\s*\S+\s+drawtext\s/m.test(filters)) fail("FFmpeg lacks the drawtext filter — keep the full video only");
+  if (!/^\s*V\S*\s+libx264\s/m.test(encoders)) fail("FFmpeg lacks the libx264 encoder — keep the full video only");
+  if (audio && !/^\s*A\S*\s+aac\s/m.test(encoders)) {
+    audio = false;
+    notes.push("audio off: FFmpeg lacks the AAC encoder");
+  }
+}
 
 // Cut one case's slice of `video` into `dir`, with the title burned in and
 // (when audio is on) the spoken verdict. Returns the clip's result entry;
 // a failed cut carries `error` and no `audio`.
-function cutClip(video, c, verdict, clipBase) {
-  const clipPath = `${clipBase}.mp4`;
-  const titleFile = `${clipBase}.txt`;
-  // A text file avoids drawtext escaping of ':' and '\''.
-  fs.writeFileSync(titleFile, c.label ? `${c.id} - ${c.label}` : c.id);
-  const font = fs.existsSync(FONT) ? `fontfile=${FONT}:` : "";
-  const vf = `drawtext=${font}textfile=${titleFile}:expansion=none:fontcolor=white:fontsize=28:box=1:boxcolor=black@0.6:boxborderw=8:x=(w-text_w)/2:y=h-text_h-30`;
-  const entry = { id: c.id, verdict, path: clipPath, audio: false };
+function cutClip(video, c, verdict, outputPath) {
+  const entry = { id: c.id, verdict, path: outputPath, audio: false };
+  let workDir;
   try {
+    workDir = fs.mkdtempSync(path.join(os.tmpdir(), "qa-clip-"));
+    // FFmpeg parses filter arguments even without a shell. A fixed relative
+    // filename keeps user-supplied path characters outside the filter grammar.
+    fs.writeFileSync(path.join(workDir, "title.txt"), c.label ? `${c.id} - ${c.label}` : c.id);
+    const font = fs.existsSync(FONT) ? `fontfile=${FONT}:` : "";
+    const vf = `drawtext=${font}textfile=title.txt:expansion=none:fontcolor=white:fontsize=28:box=1:boxcolor=black@0.6:boxborderw=8:x=(w-text_w)/2:y=h-text_h-30`;
     const args = ["-loglevel", "error", "-y", "-ss", String(c.startSec), "-t", String(c.durationSec), "-i", video.path];
     if (audio) {
-      const voice = `${clipBase}.aiff`;
+      const voice = path.join(workDir, "voice.aiff");
       const spoken = `${c.id}: ${c.label ? `${c.label}. ` : ""}${SPOKEN[verdict]}`;
       execFileSync("say", ["-o", voice, spoken]);
       entry.narrationSec = probe ? durationSec(voice) : null;
@@ -154,36 +197,52 @@ function cutClip(video, c, verdict, clipBase) {
       }
       // -ss before the first -i moves only the video; apad + -shortest end at the video's end.
       args.push("-i", voice, "-map", "0:v", "-map", "1:a", "-vf", vf, "-af", "apad",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", clipPath);
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "clip.mp4");
     } else {
-      args.push("-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", clipPath);
+      args.push("-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", "clip.mp4");
     }
-    execFileSync("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+    execFileSync("ffmpeg", args, { cwd: workDir, stdio: ["ignore", "ignore", "pipe"] });
+    fs.copyFileSync(path.join(workDir, "clip.mp4"), outputPath, fs.constants.COPYFILE_EXCL);
     entry.audio = audio;
   } catch (e) {
     const msg = e.stderr?.toString().trim() || e.message;
     console.error(`${c.id}: ${msg}`);
     entry.error = msg.slice(0, 300);
+  } finally {
+    if (workDir) fs.rmSync(workDir, { recursive: true, force: true });
   }
   return entry;
 }
 
 const results = [];
-const clipBases = new Set();
+
+function availableFile(dir, name) {
+  let suffix = "";
+  for (let segment = 2; ; segment++) {
+    const candidate = path.resolve(dir, `${name}${suffix}.mp4`);
+    if (path.dirname(candidate) !== dir) throw new Error("clip path escapes output directory");
+    if (!fs.lstatSync(candidate, { throwIfNoEntry: false })) return candidate;
+    suffix = `-${segment}`;
+  }
+}
+
 for (const video of videos) {
-  const dir = out ? path.resolve(out) : path.join(path.dirname(video.path), "clips");
-  fs.mkdirSync(dir, { recursive: true });
-  for (const c of video.clips) {
-    const base = path.join(dir, `${c.id}-${slug(c.label || "")}`);
-    let clipBase = base;
-    for (let segment = 2; clipBases.has(clipBase); segment++) {
-      clipBase = `${base}-${segment}`;
+  const clips = video.clips.filter((clip) => verdicts.get(clip.id) !== "SKIPPED");
+  if (!clips.length) continue;
+  const outputDir = out ? path.resolve(out) : path.join(path.dirname(video.path), "clips");
+  try {
+    fs.mkdirSync(outputDir, { recursive: true });
+    if (fs.lstatSync(outputDir).isSymbolicLink()) throw new Error("clip output directory is a symbolic link");
+    const dir = fs.realpathSync(outputDir);
+    for (const clip of clips) {
+      const file = availableFile(dir, `${clip.id}-${slug(clip.label || "")}`);
+      results.push(cutClip(video, clip, verdicts.get(clip.id), file));
     }
-    clipBases.add(clipBase);
-    results.push(cutClip(video, c, verdicts.get(c.id), clipBase));
+  } catch (e) {
+    fail(`cannot write clips to ${outputDir}: ${e.message}`);
   }
 }
 const failed = results.filter((r) => r.error).length;
 
-console.log(JSON.stringify({ ok: failed === 0, audio, clips: results, notes }));
+console.log(JSON.stringify({ ok: failed === 0, audio, clips: results, skipped, notes }));
 process.exit(failed ? 1 : 0);

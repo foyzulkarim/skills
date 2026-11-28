@@ -20,12 +20,13 @@ query helper, a user-state setter per identity state, a state reader, an
 HTTP login helper that writes a session/cookie jar, a browser login path.
 Name them what the project would name them.
 
-Helpers must run in zsh (the macOS default) as well as bash:
-- Write a command helper as a function (`QA() { node scripts/qa-browser.mjs "$@"; }`),
-  never as a string in a variable (`QA="node …"; $QA status`) — zsh does not
-  word-split `$VAR`, so it runs a command named `node …` and fails.
-- Brace a variable that a `:` follows (`${FONT}:textfile=…`) — zsh reads
-  `$FONT:t`, `:h`, `:e`, `:r` as modifiers and changes the text.
+Write helpers for Bash. The executor passes them to `bash -s` with the env
+file values already set.
+- Define each command helper as a function. Quote variable expansions.
+- Refer to shell credentials as `"$QA_USER_MEMBER"`. Use `env:QA_USER_MEMBER`
+  only for a browser command that accepts an environment reference.
+- Keep the browser run's file, base, and port out of the plan. The executor
+  supplies them to the browser driver.
 - Shell state does not persist between the executing agent's shell calls: say
   which setup lines each call must start with.
 - A command that needs more than one line is a helper here; a case step calls
@@ -52,7 +53,8 @@ another driver can invalidate the first session.
 | `<test account>` | browser | `QA_USER_<ROLE>`, `QA_PASS_<ROLE>` | CASE-…, CASE-… |
 | `<test account>` | bash | `<env names>` | CASE-…, CASE-… |
 
-Each secret in a step is `env:NAME` with a name from the Env names column.
+Use a name from the Env names column for each secret. Use `env:NAME` in a
+browser command and a quoted Bash variable expansion in a shell command.
 
 Any fixture commands to create them go here, before the first case.
 

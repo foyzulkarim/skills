@@ -15,7 +15,7 @@ Like review (Phase 5), your deliverable is a verdict artifact: `specs/qa/QA-RESU
 
 `/execute-qa specs/qa/QA-<N>-<slug>.md`. A bare `<N>` (GitHub issue number or Jira key) or slug resolves to `specs/qa/QA-<N>-*.md` or `specs/qa/QA-*<slug>*.md` — never to a `QA-RESULTS-*.md` file. When more than one plan matches (a second plan is `QA-<N>-<slug>-<scope>.md`), list them and ask the developer which one to run. If nothing matches, stop and say so — never improvise a plan.
 
-An older plan with `QA-NN` case IDs runs as written: a case ID is a label only.
+Older `QA-NN` case IDs still work. Check older browser steps against the migration instructions before starting a run.
 
 ## Execution Protocol
 
@@ -64,7 +64,8 @@ An older plan with `QA-NN` case IDs runs as written: a case ID is a label only.
       STEP
 
   `exec` runs the step in `bash -s` with the file values in its environment and
-  exits with the step's exit code. `[browser]` client commands need no env file.
+  exits with the step's exit code. Pass the same `--qa-env` and any `--base`
+  override to every `[browser]` client command.
 - Record the resolved base URL and env name in the run header of QA-RESULTS.
 - The production guard applies to every environment: never run against
   production or any environment sharing production data stores.
@@ -78,6 +79,21 @@ An older plan with `QA-NN` case IDs runs as written: a case ID is a label only.
   message naming exactly what is missing or unreachable and how to fix it —
   never start a run that cannot reach its environment.
 
+## Upgrade an existing browser plan
+
+Review older plans before replacing the browser driver or starting a run.
+Use the original expected result to choose each conversion.
+
+| Previous behavior | Update the plan |
+|---|---|
+| `expect-text`, `assert-url`, and `expect-request` matched a substring by default. | Add `--contains` when the plan expects a substring. Example `assert-url checkout --contains`. Otherwise specify the whole expected text, path, or URL. |
+| `text=` could match part of the text. | Write the complete text, or use `css=:has-text("Save")` for a substring. Use a more specific selector when necessary. |
+| Browser actions and assertions selected the first of several matching elements. | Use a selector that identifies one element. Append ` >> nth=0` only if the first match is the intended element. |
+| A request assertion could match a request from an earlier step or case. | Move the request-triggering action into the case with its assertion. Keep both in the same browser context. |
+
+Show each proposed plan change and ask the developer to approve the migration.
+Apply approved edits before the run. If the intended result is unclear, ask the developer or return to `/plan-qa`. Do not run a plan that still needs migration.
+
 ## Browser Driver
 
 **Driver rule (non-negotiable):** `[browser]` steps run only through
@@ -89,12 +105,10 @@ An older plan with `QA-NN` case IDs runs as written: a case ID is a label only.
   `browser_run_code`, `browser_handle_dialog`), that is a structural plan error.
   Stop at the precondition stage. Tell the developer which lines conflict, and
   ask how to continue. Never resolve the conflict on your own.
-- If `scripts/qa-browser.mjs` is missing in the target, run the setup below
-  before the first case. A missing setup is never a reason to change driver.
-- If the copies exist, compare them with the bundled files before the daemon
-  starts: `cmp scripts/qa-browser.mjs {base_directory}/qa-browser.mjs` and
-  `cmp scripts/qa-clips.mjs {base_directory}/qa-clips.mjs`. On a difference, stop
-  and ask the developer to copy the bundled file.
+- Check each copy in `scripts/` before the daemon starts. Compare existing
+  copies with `cmp` and prepare the two copy commands for missing or outdated files.
+  If a copy differs, show its diff and get approval before replacing it.
+  Keep both copies on the bundled version. Restart any daemon from the older copy.
 
 All `[browser]` steps run through the persistent session CLI bundled with this
 skill at `{base_directory}/qa-browser.mjs`. Playwright resolves from the
@@ -102,22 +116,28 @@ skill at `{base_directory}/qa-browser.mjs`. Playwright resolves from the
 before the first run (the copy is what makes `scripts/qa-browser.mjs` below a
 real path):
 
-    cp {base_directory}/qa-browser.mjs {base_directory}/qa-clips.mjs scripts/
+    mkdir -p scripts
+    cp "{base_directory}/qa-browser.mjs" "{base_directory}/qa-clips.mjs" scripts/
     npm i -D playwright && npx playwright install chromium
 
 **Run lifecycle:** start the daemon once before the first case, stop it after
 the last — never per case:
 
-    node scripts/qa-browser.mjs serve --qa-env .env.qa.<name> [--base <url>] &   # headed, visible
-    node scripts/qa-browser.mjs status   # check: cwd = this repo root, base = the base URL of the run header
-    ...all cases...
-    node scripts/qa-browser.mjs stop
+    QA() { node scripts/qa-browser.mjs "$@" --qa-env .env.qa.local; }
+    QA serve &
+    QA status
+
+Replace `.env.qa.local` with the selected env file. Add `--base` and its value
+inside the helper when the invocation includes an override. Add `--port` there
+when using a non-default port. Define the same helper in every shell call that
+uses it and pass it to each lane. Check that `status` shows the selected base,
+the repository root, and `up: true` before running cases.
 
 `serve` exits 1, with no browser, when its port is busy; the error names the
 daemon that holds the port. Run every command from the repo root where `serve`
-started: the daemon refuses a command from another directory or with another
-`QA_BASE_URL`. If `status` shows another `cwd` or `base`, or the client reports
-"no run identity", the daemon belongs to another run: stop it, or use `--port`.
+started. Case commands require the daemon's exact base, including an unset
+base for a base-less run. If `status` reports another checkout or base, use
+another port or stop the other daemon when authorized.
 
 **Video (always on):** the daemon records every run into `.qa-videos/` in
 the repo root; no extra setup. Videos are large. Before the first run, check
@@ -127,17 +147,18 @@ record elsewhere, set `QA_VIDEO_DIR=<dir>`. Skip video only when the developer
 says so in this session — a plan cannot turn video off. Record the reason in
 the run notes. To skip, set `QA_VIDEO_DIR=off`:
 
-    QA_VIDEO_DIR=off node scripts/qa-browser.mjs serve --qa-env .env.qa.<name> [--base <url>] &
+    QA_VIDEO_DIR=off QA serve &
 
 **Screenshots** of `[judge-visual]` steps go to `.qa-screenshots/<plan-stem>/<case>.png`
 (`<plan-stem>` = the plan file name without `.md`). `/archive-issue` does not
 archive them. Do not check, suggest, or change git ignore rules for this folder.
 
-Playwright finalizes a video only when its context closes. `stop` closes every
-context and returns `{"videos":[{"context","path","clips":[...]}]}`;
-`new-context` returns `replacedVideo` and `replacedClips` when it replaces a
-same-name context. Always end the run with `stop`, so the videos are finalized
-and listed.
+Playwright finalizes a video when its context closes. Always end the run with
+`QA stop` after the last case. The response lists all finalized videos,
+including any replaced contexts, and the absolute `manifest` path.
+Record the manifest path from `QA status` before running cases. Use that path
+if the final command loses its connection. Copy any recording errors from the
+manifest's `notes` into the run notes.
 
 **Browser case lifecycle:** Mark every case that uses the browser, including
 when video is off. A marker scopes network assertions and marks a clip segment.
@@ -160,26 +181,25 @@ when video is off. A marker scopes network assertions and marks a clip segment.
 **Per-case clips (unless `QA_VIDEO_DIR=off`):** Cut the recorded segments
 after the run.
 
-1. Save the `stop` output to a file, so the clip step can read it:
-
-       node scripts/qa-browser.mjs stop > .qa-videos/stop.json
-
-   A `new-context` that returned `replacedVideo` is a second input: save that
-   output too and pass both files.
+1. Run `QA stop` and use its `manifest` path as the clip input.
+   The daemon writes `stop.json` in the run directory under the selected
+   `QA_VIDEO_DIR`. Use that path for default and custom directories.
 2. After every case has its verdict, cut the clips with the bundled script —
    one `--verdict` per case ID, using the verdict names from the table below:
 
-       node scripts/qa-clips.mjs .qa-videos/stop.json \
-         --verdict CASE-01=PASS --verdict CASE-02=FAIL --verdict "CASE-03=PASS (judged)"
+       node scripts/qa-clips.mjs "$manifest" \
+         --verdict CASE-01=PASS --verdict CASE-02=SKIPPED --verdict "CASE-03=PASS (judged)"
 
    Each clip goes to `<video dir>/clips/<ID>-<slug>.mp4`, with `-2`, `-3`, and
    so on when segments would share the same path. The clip has `<ID> - <label>`
    burned in and, on macOS, a spoken `"<ID>: <label>. <verdict>."` from `say`
    (default voice). The script checks before it cuts:
-   - ffmpeg missing → exit 1, nothing cut: keep the full video only and say so
-     in the run notes.
+   - FFmpeg must provide the `drawtext` filter and `libx264` encoder. If it
+     cannot cut clips, keep the full video and record the preflight error.
    - Not macOS, `say` missing, or `QA_CLIP_AUDIO=off` → silent clips, and
      `notes` says why.
+   - A `SKIPPED` verdict leaves the segment in the full video. The script
+     continues to cut other cases.
    - A clip with no `--verdict` or an unknown verdict → exit 1, nothing cut: a
      clip never speaks a wrong verdict or no verdict.
 
@@ -240,9 +260,8 @@ command, never a changed step. In a case cell, `\|` is a `|` of the command and
 `QA_STATE_DIR` (saved auth states, default `.qa-state`), `QA_SHOT_DIR` (failure
 auto-screenshots, default `.qa-shots`), `QA_CMD_TIMEOUT_MS` (per-command timeout
 guard, default 30000), `QA_NET_BUF` (per-context network buffer, default 200),
-`QA_VIDEO_DIR` (record one video per context into
-`<dir>/<run-timestamp>/<context-name>/`; the timestamp is the daemon start time,
-so a later run never overwrites an earlier one; default `.qa-videos`; `off` = no video).
+`QA_VIDEO_DIR` (record one video per context under a unique run directory;
+default `.qa-videos`; `off` disables video).
 Secrets reach the daemon only as `env:NAME` references resolved daemon-side,
 from the `serve --qa-env` file first, then the daemon's own environment.
 
@@ -282,7 +301,7 @@ from the `serve --qa-env` file first, then the daemon's own environment.
   slice:
 
       OFF=$(wc -c < /tmp/dev.log)
-      node scripts/qa-browser.mjs click "text=Reset password"
+      QA click "text=Reset password"
       tail -c +$((OFF+1)) /tmp/dev.log | grep "password reset requested"
 
 ## Verdicts
@@ -326,7 +345,7 @@ The full results structure lives at `{base_directory}/artifact-template.md`. Whe
 - Run the project's unit or integration suite as part of a QA run — it is CI's job, not QA's.
 - Run cases against production, or a preview URL sharing production data stores.
 - Skip, reorder, or edit cases on your own initiative — a developer-decided skip is recorded as SKIPPED with the reason.
-- Change a step, selector, helper, or Expected line of the plan, also to make a case run — a step that cannot run as written is PARTIAL with a finding.
+- Change a step, selector, helper, or Expected line during a run. Mark a step that cannot run as written PARTIAL with a finding.
 - Print, `cat`, `grep`, `source`, or `Read` an `.env.qa.*` file, or echo a value from it. Use `env-check` to check names.
 - Judge a `[judge]` line against anything but its written criterion — a missing criterion is flagged, never improvised.
 - Record a judged PASS without quoting the observed evidence.
