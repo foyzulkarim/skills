@@ -14,5 +14,5 @@ For config changes, dependency bumps, docs, scripts, and chores — work whose d
 
 - Never claim an outcome you didn't run — "should still build" is not verification; the command output is.
 - Dependency bumps: run the project's full test suite and build as part of verification even if the checklist doesn't say so, and skim the changelog for breaking changes in the jumped range.
-- Config changes touching secrets, auth, or deploy targets are high-risk by default — in autonomous runs, stop for sign-off (see the Stop Conditions in `task-procedure.md`).
+- Treat config changes that affect secrets, authentication, or deployment targets as high risk. Apply the sign-off rules in `task-procedure.md`.
 - If a "chore" starts requiring production-code edits to keep commands green, the task was mis-classified — stop and discuss re-scoping.

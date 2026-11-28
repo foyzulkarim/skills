@@ -12,6 +12,7 @@ Follow this file for one task, in order. The main agent reads it in a collaborat
 | ARCH | from the invocation | `ARCH:` |
 | REQ | ARCH's `Requirements source` row, if present | `REQ:` (`none` when ARCH links no REQ) |
 | Re-run | — | `Re-run:` the developer's answer and the files of the earlier attempt, or `none` |
+| Approved step | Explicit sign-off in the current conversation, if given | `Approved step:` the exact task ID and action, or `none` |
 
 ARCH is read-only context: its decisions, contracts, Change Footprint, Areas of Impact, and stress-test scenarios frame the task, but you never edit it. REQ holds the acceptance criteria the task verifies. **Legacy path:** when ARCH embeds a `# Tasks` section and has no TASKS file, `TASKS:` names the ARCH file; read "TASKS document" below as ARCH's embedded task section, which then holds the Status and the Evidence block.
 
@@ -34,7 +35,7 @@ ARCH is read-only context: its decisions, contracts, Change Footprint, Areas of 
 
 ## Mode Loop
 
-Read the mode file and follow its loop for this task. Do not read the mode files of other modes. Each "ask", "discuss", "tighten it with the developer", or "stop for sign-off" in the mode file is a stop condition.
+Read the mode file and follow its loop for this task. Read only the file for the selected mode. Follow its approval and clarification stops. A matching sign-off satisfies the stop for the approved step.
 
 ## Completing
 
@@ -55,14 +56,16 @@ Stop — do not push through — when:
 - a checklist item is not observable or is vague;
 - an unlisted file needs changing, or new capability appears that the task does not name (scope drift);
 - anything looks off in an M/H Area of Impact;
-- the next step touches an **H-risk Area of Impact** or is irreversible — auth/permission changes, destructive migrations, payments, deletions, secrets, deploy targets, anything `git revert` can't undo.
+- the next step touches an **H-risk Area of Impact** or is irreversible, and the developer has not explicitly approved that step.
 
 **Main agent:** stop and ask the developer in the chat; for an H-risk or irreversible step, get explicit sign-off before you continue. **Whole-plan subagent:** you cannot ask the developer — go to Blocked.
+
+On a re-run, check that `Approved step:` matches the current task ID and exact action. Proceed with that action only when they match and no other stop condition applies. If the action or its scope changes, report a new block. Approval for the whole plan does not approve an individual H-risk or irreversible action.
 
 ## Blocked (whole-plan subagent)
 
 1. Set the task's Status to `blocked` in the TASKS document.
-2. Add a `> **Blocked:** <reason> — files: <list>` line below the Status line. `<list>` names every file you changed for this task.
+2. Add a `> **Blocked:** <reason> — files: <list>` line below the Status line. `<list>` names every file you changed for this task. For an H-risk or irreversible step, name the exact action in the reason.
 3. Keep your edits uncommitted. Do not commit, stash, or revert them.
 4. Go to Return.
 
