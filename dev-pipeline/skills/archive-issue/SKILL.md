@@ -165,9 +165,14 @@ number — no grouping model:
 
 ### Step G6 — Commit and push the wiki, with confirmation
 
-Inside `.wiki/`: `git -C .wiki pull --ff-only` immediately before committing (not only back in
-Step G0 — time has passed), then `git add`, commit. When `git -C .wiki status --porcelain` is
-empty (a re-run wrote the same pages), skip the commit. Identify the configured upstream's
+Record each prepared sub-page's expected Git blob ID before pulling. Use
+`git -C .wiki hash-object --path="<wiki-path>" -- "<wiki-path>"`.
+For resumed staged deletions, reconstruct the expected page from the main repository's
+`HEAD:<source-path>` using Step G4. Stop if the expected contents cannot be established.
+Inside `.wiki/`, run `git -C .wiki pull --ff-only`. Stage and commit only the
+prepared wiki paths using literal pathspecs and `git commit --only`.
+Skip the commit when `git -C .wiki --literal-pathspecs diff --cached --quiet -- "<prepared-path>" ...` exits 0.
+On exit 1, commit those paths. Stop on any other status. Identify the configured upstream's
 remote and remote branch. If either is missing, stop before Step G7 and report the missing
 upstream. Push to that branch only when `git -C .wiki rev-list --count '@{upstream}..HEAD'`
 is greater than zero. **Confirm with the user before pushing** —
@@ -183,7 +188,8 @@ it silently.
 **Verify publication:** capture the wiki's current `HEAD` after any rebase and push. Fetch
 the configured remote branch explicitly (`git -C .wiki fetch <remote> refs/heads/<branch>`).
 Check `git -C .wiki merge-base --is-ancestor <captured-commit> FETCH_HEAD` and verify that
-the fetched tree contains each proposed sub-page (`git -C .wiki cat-file -e "FETCH_HEAD:<wiki-path>"`).
+each `git -C .wiki rev-parse --verify "FETCH_HEAD:<wiki-path>"` equals its expected blob ID.
+Stop on any missing or different blob. A later remote commit can replace a page at the same path.
 Run these checks even when there was nothing to push. If the push was declined or failed, the
 fetch fails, or the remote branch is missing the commit or a proposed sub-page, **stop before
 Step G7** and report the reason.
@@ -200,8 +206,8 @@ Only after Step G6's push check passed:
    the wiki is pushed and the sources stay in `specs/`.
 3. `git rm` the listed files, in the **main repo** (not `.wiki/`). Then `git status`.
 4. **Ask the developer to confirm the commit.** On "no", leave the deletes staged and say so.
-   On "yes", commit. This commit is separate from the wiki commit — two different repos with
-   two different histories.
+   On "yes", commit only the approved tracked deletions with
+   `git --literal-pathspecs commit --only -m "<message>" -- "<path>" ...`. Leave other staged changes in the index.
 
 This commit lands on whatever branch the main repo is currently on — normally the default
 branch, since archival runs post-merge. **Tell the developer it is unpushed** and let them
@@ -235,19 +241,25 @@ before the delete and again before the commit. Requires the
 
 Take the Jira key from path selection. If the developer gave none, extract it
 from the current branch name (`feat/PROJ-42/update-data-model` → `PROJ-42`);
-use the branch from the session's git status context if present, and run
-`git branch --show-current` only if it is missing or may be stale.
+read the current branch directly before scanning. Resolve the configured default branch:
 
-If the current branch is the default branch (`main`/`master`), **stop** —
-cleanup commits belong on a feature branch.
+```bash
+BRANCH=$(git symbolic-ref --quiet --short HEAD)
+DEFAULT_REF=$(git symbolic-ref --quiet refs/remotes/origin/HEAD)
+DEFAULT_BRANCH=${DEFAULT_REF#refs/remotes/origin/}
+git show-ref --verify "$DEFAULT_REF"
+```
+
+Stop on detached HEAD, missing origin/default ref, or a default ref outside `refs/remotes/origin/`.
+Stop if `$BRANCH` equals `$DEFAULT_BRANCH`. If the task branch names another Jira key, stop and report the mismatch.
+Keep the current branch and commit for the cleanup check in J6.
 
 ### Step J2 — Scan for artifacts
 
-Scan only docs added or changed on this branch (not the whole repo), plus any
-untracked docs the diff can't see:
+Compute the merge base with the resolved default ref. Stop if the command fails.
 
 ```bash
-BASE=$(git merge-base HEAD main 2>/dev/null || git merge-base HEAD master)
+BASE=$(git merge-base HEAD "$DEFAULT_REF")
 git diff --name-status --diff-filter=d "$BASE"...HEAD -- \
   '*.md' '*.png' '*.jpg' '*.jpeg' '*.gif' '*.svg' '*.pdf'
 git ls-files --others --exclude-standard -- \
@@ -263,8 +275,14 @@ Also filter out housekeeping files that stay in the repo: any `README.md` (at
 any depth), `CLAUDE.md`, `LICENSE`, `LICENSE.md`, and anything under
 `.claude/`, `node_modules/`, `dist/`.
 
-Present the list. Ask which files to archive (default: all candidates). If the
-list is empty, say so and stop.
+Resolve each candidate to its canonical path, including symlinks. Require a regular file inside the canonical repository root.
+For Markdown image references, resolve relative paths against the Markdown file's directory.
+Include each eligible referenced image as a separate candidate. References alone never authorize deletion of existing tracked assets.
+Check the canonical target's extension and file type. Require a supported image type for image references.
+Exclude unsupported files and paths outside the repository. Apply the J2 filters to the source and its target.
+Show each source path, its canonical target if different, and its referencing documents. Ask which files to archive.
+If the list is empty, stop. Keep the exact approved source paths and canonical targets.
+Record each approved source's content hash before publishing.
 
 Untracked files can't be `git rm`'d in Step J6 — plain `rm` them instead; they
 won't appear in the cleanup commit. An untracked file has no git history: after
@@ -304,6 +322,11 @@ Once you have a target, show the developer:
 - Space id and name
 - Parent page (or "space root" if none)
 - The page titles that will be created (from the first `# H1` heading, or the filename)
+- Each approved image or PDF, its canonical source, and its destination page or pages
+
+Referenced images attach to their selected Markdown pages. Standalone images and PDFs require an existing attachment page.
+If the selected destination is a folder or space root, ask the developer to choose an attachment page.
+Resolve its ID before confirming the publication list. Omit files without an approved destination.
 
 **Confirm before publishing.** Do not proceed until the developer approves the destination.
 
@@ -339,8 +362,9 @@ Capture **both** the numeric space id and the space **key** —
 
 **For each selected markdown file:**
 
-1. Scan the body for local image refs — any `![alt](path)` where `path` is not
-   a URL (`http://`, `https://`, `//`).
+1. Use the approved source and destination mapping from J2 and J3.
+   Before every upload, recheck the canonical source path and content hash. Stop if either changed.
+   Pass the approved canonical path as one argument. Skip unapproved references and report them.
 2. Create the page and capture the returned `contentId` and web URL:
    ```bash
    twg confluence content create \
@@ -352,7 +376,7 @@ Capture **both** the numeric space id and the space **key** —
      --format markdown \
      -y
    ```
-3. Upload each locally-referenced image as an attachment to **this page's own id**:
+3. Upload only the images approved for this page to **this page's own id**:
    ```bash
    twg confluence content attachments upload \
      --id <thisPageContentId> \
@@ -364,8 +388,9 @@ Capture **both** the numeric space id and the space **key** —
    render inline. List the files with local image refs so they can be fixed in
    Confluence.
 
-**Image-only artifacts** (not referenced by any markdown) are uploaded as
-attachments to the parent page.
+**Standalone images and PDFs:** Upload each approved file using the same attachment command with its approved attachment page ID.
+Record the returned attachment ID, its version when available, and its destination page ID.
+If multiple local files use the same attachment filename on one page, resolve the collision before upload.
 
 **Cross-references:** if selected markdown files link to each other by local
 path (`[see also](./other-doc.md)`), list those links in the warning — they
@@ -373,18 +398,19 @@ break in Confluence.
 
 ### Step J5 — Verify and link
 
-Read back each created page:
+Read back each created or updated page. Check the returned ID, destination, title, and imported body against the approved source.
+A skipped duplicate does not count as a published source. Keep its local file.
 
 ```bash
 twg confluence content get <contentId>
 ```
 
-For each selected image, keep the attachment ID returned by the upload and the
+For each approved image or PDF, keep the attachment ID returned by the upload and the
 ID of its destination page. Read back its attachments with
 `twg confluence content attachments list --id <pageId> --filename <filename>`
-and confirm the uploaded attachment ID is present there. For an image used on multiple pages,
+and confirm the uploaded attachment ID and version match the upload. For an image used on multiple pages,
 verify its upload on each page. If any upload or read-back fails, report the
-source and destination and keep that image in the repo.
+source and destination and keep that attachment in the repo.
 
 Then link each page to the Jira ticket:
 
@@ -397,31 +423,29 @@ verified live.**
 
 ### Step J6 — Cleanup commit (confirm, never push)
 
-Only after Step J5's read-back succeeds for every page:
+After J5, verify the checked-out branch and commit still match J1. Recheck each approved source's canonical path and content hash.
+If the checkout or a source changed, stop and repeat discovery for that change before cleanup.
 
 1. **Show the delete list** — each selected file with a verified destination,
-   `tracked` or `untracked`, and the Confluence URL of its page. Include an
-   image only if every required attachment was verified in Step J5.
+   `tracked` or `untracked`, and the Confluence URL of its page. Include a
+   file only if every required page or attachment was verified in Step J5.
 2. **Ask:** "Delete these N files?" On "no", stop with no change. Say that the
    pages stay in Confluence.
-3. Delete:
+3. After confirmation, recheck the current branch, commit, canonical paths, and content hashes immediately before deletion.
+   Stop on any change. Delete only approved paths:
 
    ```bash
-   git rm <selected tracked files>
-   rm <selected untracked files>
+   git --literal-pathspecs rm -- "<approved-tracked-path>" ...
+   rm -- "<approved-untracked-path>" ...
    git status
    ```
 
-4. **Show the staged changes and ask the developer to confirm the commit.** On
-   "no", leave the deletes staged and say so. On "yes":
+4. If there are no approved tracked deletions, skip the commit.
+   Otherwise show the approved staged deletions and ask the developer to confirm the commit.
+   On "no", leave the deletions staged. On "yes", commit only the approved tracked paths:
 
 ```bash
-git commit -m "$(cat <<'EOF'
-chore(<KEY>): move <short description> to Confluence
-
-🤖 Generated with Claude Code
-EOF
-)"
+git --literal-pathspecs commit --only -m "chore(<KEY>): move <short description> to Confluence" -- "<approved-tracked-path>" ...
 git show --stat HEAD
 ```
 
