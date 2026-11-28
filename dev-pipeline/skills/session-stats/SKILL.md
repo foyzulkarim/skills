@@ -1,6 +1,6 @@
 ---
 name: session-stats
-description: "Render a dashboard of the current Claude Code session — message counts, token usage, cache read/write, dollar cost, context %, lines changed, cost-per-turn sparkline, and a tool-call histogram — parsed from the session transcript JSONL by a bundled bash script. One bash call, zero analysis, zero confirmation. Optionally pass a session id to inspect a different session. Use when the user asks for session stats, usage, token or cost breakdown, or a session dashboard."
+description: "Render a dashboard of the current Claude Code session — message counts, token usage, cache read/write, and a tool-call histogram — parsed from the session transcript JSONL by a bundled bash script. One bash call, zero analysis, zero confirmation. Optionally pass a session id to inspect a different session. Use when the user asks for session stats, usage, token breakdown, or a session dashboard."
 model: inherit
 color: green
 ---
@@ -37,6 +37,6 @@ bash {base_directory}/dashboard.sh [session-id]
 
 ## You Must NOT
 
-- Parse the JSONL or cost sidecar yourself, or run any git/jq command
+- Parse the JSONL yourself, or run any git/jq command
 - Summarize, interpret, reformat, or annotate the dashboard beyond one sentence
 - Ask questions — this skill has no interactive path

@@ -5,7 +5,7 @@ _Read `_protocol.md` first. This check uses the specialized output format below,
 **Scope:** files changed in the implementation, plus the ARCH document (Change Footprint, Areas of Impact), the task specs (Verification, Files Expected, Must NOT modify, Satisfies REQs, verification plan — from the linked TASKS-`<N>-<slug>.md` in modern mode, or from ARCH's embedded `# Tasks` section in pre-5.0.0 ARCH), and the linked REQ. Pipeline mode only.
 **Report section title:** `Task Completion`
 
-Trace every requirement from REQ → ARCH → task spec → implementation, verifying completeness and correctness.
+Trace every task from ARCH → task spec → implementation, verifying completeness and correctness. **The REQ-to-test trace is owned by the requirement-coverage check** — do not make a REQ table here.
 
 ## Severity Calibration
 
@@ -17,8 +17,8 @@ Trace every requirement from REQ → ARCH → task spec → implementation, veri
 
 ## Focus Areas
 
-- Every REQ-ID listed in the task's "Satisfies REQs" field is verified by at least one piece of passing evidence
-- **Verification evidence matches the task's `Verification` mode:** `tdd`/`test-after` tasks — every Test Plan scenario has a corresponding test that exists and passes; `ui` tasks — the Verification Checklist has evidence (screenshots/observations) plus tests for the listed testable seams; `checklist` tasks — every command/outcome item shows actual output. Do NOT flag a `ui`/`checklist` task for missing unit tests the spec never required — flag missing *evidence* instead
+- Each REQ-ID in the task's `Satisfies REQs` field names a task item (Test Plan scenario or Verification Checklist item) that this check verifies
+- **Verification evidence matches the task's `Verification` mode:** `tdd`/`test-after` tasks — every Test Plan scenario has a corresponding test that exists and asserts the scenario; `ui` tasks — the task's `### Evidence` block in the TASKS file has a row for every Verification Checklist item (observation plus a screenshot path under `specs/tasks/evidence/<N>-<slug>/`), plus tests for the listed testable seams; `checklist` tasks — the `### Evidence` block has a row for every command/outcome item with actual output. A `ui`/`checklist` task with no `### Evidence` block is a finding (🟠 High) — except when the TASKS file has no `### Evidence` heading anywhere: then it is ⚠️ Manual ("TASKS file predates the Evidence block"), not 🟠 High. A task whose Status is `awaiting confirmation` is a finding (🟠 High: not confirmed by a human); a Verification Checklist item with no row is a finding (🟡 Medium; 🟠 High when the item backs an acceptance criterion); a cited screenshot path that does not exist is a finding (🟡 Medium). Do NOT flag a `ui`/`checklist` task for missing unit tests the spec never required — flag missing *evidence* instead
 - **Change Footprint adherence:** every file in the task's Files Expected matches the ARCH Change Footprint, and every Change Footprint row owned by the task is present in the diff
 - No file in "Must NOT modify" was touched (these are silent-regression hotspots — verify a regression-guard test exists and asserts the unchanged behavior; do not run it)
 - No unexpected files were created beyond what the task spec lists — flag scope drift
@@ -29,20 +29,14 @@ Trace every requirement from REQ → ARCH → task spec → implementation, veri
 
 ## Check-Specific Rules
 
-- Read the ARCH and REQ documents fully before starting; build your checklist from REQ-IDs, verification items, and Change Footprint rows.
+- Read the ARCH and REQ documents fully before starting; build your checklist from verification items, `Satisfies REQs` fields, and Change Footprint rows.
 - Test existence and assertion content is read statically, never executed. Do not claim a test "passes"; claim a test "exists and asserts X." If a task's verification mode is `tdd`/`test-after`, the test's *existence* with matching assertions is the evidence; trust the developer's claim of execution.
-- False-positive addition: if an unexpected file appears, confirm it is not listed in an "also touches" note in the task spec.
+- False-positive addition: if an unexpected file appears, confirm it is not listed in an "also touches" note in the task spec. The task's Status and `### Evidence` edits in the TASKS file and its screenshots under `specs/tasks/evidence/` are not scope drift.
 
 ## Output Format (specialized)
 
 ```
 ## Task Completion
-
-**REQs:** [X/Y verified]
-| REQ | Status | Evidence |
-|-----|--------|----------|
-| R1 | ✅ Verified | [test file:test name / checklist item + evidence] |
-| R2 | ⚠️ Manual check | [what to verify manually] |
 
 **Verification Plan ({mode}):** [X/Y items verified]
 | # | Item | Status | Evidence |
@@ -67,4 +61,6 @@ Trace every requirement from REQ → ARCH → task spec → implementation, veri
 **ARCH Decisions:** [✅ Followed | ❌ Deviated — explanation]
 ```
 
-Zero-findings variant: same header block with all ✅ counts and `**Result:** ✅ All requirements verified.` Coverage checklist lists REQ-IDs, verification items, Footprint rows, Must-NOT-modify status, and Areas of Impact status.
+Then write the counts line and the Findings Table of `_protocol.md`, with one row for each row above that is not ✅, and a severity from the Severity Calibration.
+
+Zero-findings variant: same header block with all ✅ counts, the counts line `**Counts:** 🔴 0 · 🟠 0 · 🟡 0 · 💭 0 · ⚠️ 0`, and `**Result:** ✅ All requirements verified.` Coverage checklist lists verification items, Footprint rows, Must-NOT-modify status, and Areas of Impact status.

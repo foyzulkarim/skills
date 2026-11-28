@@ -22,6 +22,8 @@ Two traces that need no judgment — run them mechanically and report what they 
 - 💭 Low: trace hygiene — test names or structure that obscure which requirement they verify
 - ⚠️ Manual: criterion not verifiable by automated tests (visual, deploy-time, third-party surface) — route to the QA plan or manual verification
 
+**This check owns the REQ-to-test trace** and, in pipeline mode, the assertion strength of a test that proves a REQ criterion. The task-completion and test-coverage checks do not flag them.
+
 ## Focus Areas
 
 - **Assertions, not names or tags.** Judge coverage only by reading assertion bodies. Test titles and `_(verifies …)_` tags from the TASKS plan are claims to audit, never evidence.
@@ -29,7 +31,7 @@ Two traces that need no judgment — run them mechanically and report what they 
 - **Edge-case rows are criteria too.** Every row of REQ's "Edge Cases & Failure Modes" table traces exactly like an acceptance criterion.
 - **Static analysis only.** A criterion counts as ✅ Covered only if its test asserts it, and the assertion matches the criterion's full semantics. You do not run the suite; do not claim a test "passes" — claim a test "asserts X." Mark every runtime-dependent status "⚠️ static only" so the developer knows execution was not verified.
 - **Orphans are signal, not sin.** Tests tracing to no requirement are either uncaptured inferred requirements (should flow back upstream) or scope creep — group them and say which you suspect, 🟡 at most.
-- **Respect verification modes.** Task items routed to `ui`/`checklist` modes owe their own evidence type, not unit tests — trace those criteria to checklist evidence or the QA plan instead of demanding assertions the spec never required.
+- **Respect verification modes.** Task items routed to `ui`/`checklist` modes owe their own evidence type, not unit tests — trace those criteria to the task's `### Evidence` block in the TASKS file (read the rows, not the checklist items alone) or the QA plan instead of demanding assertions the spec never required. A criterion owned by a `ui`/`checklist` task whose `### Evidence` block is missing, or has no row for the item that proves it, and that no QA plan case owns, is 🟠 High — the criterion has no evidence.
 
 ## Check-Specific Rules
 
@@ -65,4 +67,6 @@ Two traces that need no judgment — run them mechanically and report what they 
 | `src/legacy/cleanup.ts` | possible scope creep — no REQ-ID claims it |
 ```
 
-Zero-findings variant: the same header block with all criteria ✅ and `**Result:** ✅ Every criterion covered by an existing test with semantically matching assertions (static-only audit — tests were not executed).` The coverage checklist lists every criterion ID with its verdict and the suite-run line.
+Then write the counts line and the Findings Table of `_protocol.md`, with one row for each row above that is not ✅, and a severity from the Severity Calibration.
+
+Zero-findings variant: the same header block with all criteria ✅, the counts line `**Counts:** 🔴 0 · 🟠 0 · 🟡 0 · 💭 0 · ⚠️ 0`, and `**Result:** ✅ Every criterion covered by an existing test with semantically matching assertions (static-only audit — tests were not executed).` The coverage checklist lists every criterion ID with its verdict and the suite-run line.

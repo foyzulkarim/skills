@@ -4,17 +4,45 @@
 #   gh-start-task <issue-number>
 #   gh-start-task <issue-number> <branch-type>
 #   gh-start-task <issue-number> <branch-type> <slug>
+#   gh-start-task <issue-number> --context-only
+#
+# --context-only writes specs/context/<issue-number>.md on the current branch and
+# stops: no clean-tree check, no checkout, no commit, no push.
 #
 # Examples:
 #   gh-start-task 42
 #   gh-start-task 42 feat
 #   gh-start-task 42 fix payment-null-pointer
+#   gh-start-task 42 --context-only
 
 set -euo pipefail
 
-ISSUE_NUM="${1:?Usage: gh-start-task <issue-number> [type] [slug]}"
+CONTEXT_ONLY=false
+ARGS=()
+for arg in "$@"; do
+  if [[ "$arg" == "--context-only" ]]; then
+    CONTEXT_ONLY=true
+  else
+    ARGS+=("$arg")
+  fi
+done
+set -- ${ARGS[@]+"${ARGS[@]}"}
+
+ISSUE_NUM="${1:?Usage: gh-start-task <issue-number> [type] [slug] | <issue-number> --context-only}"
 TYPE="${2:-feat}"
 SLUG="${3:-}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/start-task-lib.sh"
+
+# ── Validate the arguments: they go into a file path and a branch name ────────
+if [[ ! "$ISSUE_NUM" =~ ^[0-9]+$ ]]; then
+  echo "Error: invalid issue number '${ISSUE_NUM}' (digits only)." >&2
+  exit 1
+fi
+validate_type "$TYPE"
+
+# Paths below (specs/context/…) are relative to the repository root.
+cd "$(git rev-parse --show-toplevel)"
 
 # ── Validate gh is available ──────────────────────────────────────────────────
 if ! command -v gh &>/dev/null; then
@@ -22,10 +50,6 @@ if ! command -v gh &>/dev/null; then
   echo "Install it via: brew install gh" >&2
   exit 1
 fi
-
-# ── Detect default branch ───────────────────────────────────────────────────
-DEFAULT_BRANCH="$(git remote show origin 2>/dev/null | grep 'HEAD branch' | sed 's/.*: //' || true)"
-DEFAULT_BRANCH="${DEFAULT_BRANCH:-main}"
 
 # ── Fetch issue ───────────────────────────────────────────────────────────────
 echo "Fetching GitHub issue #${ISSUE_NUM}..."
@@ -47,144 +71,92 @@ echo "  Labels: ${LABELS:-none}"
 echo "  State: $STATE"
 
 # ── Derive type from labels if not provided ───────────────────────────────────
+# Each label is compared as a whole word (no substring: 'wontfix' is not 'fix'),
+# in the order of the TYPE table in SKILL.md; no match → feat.
 if [[ -z "${2:-}" ]]; then
-  if echo "$LABELS" | grep -qiE 'enhancement|feature'; then
-    TYPE="feat"
-  elif echo "$LABELS" | grep -qiE 'bug|fix|hotfix'; then
+  LABEL_LINES="$(echo "$ISSUE_JSON" | jq -r '.labels[]')"
+  has_label() { grep -qiE "^($1)\$" <<< "$LABEL_LINES"; }
+  if has_label 'bug|fix|hotfix'; then
     TYPE="fix"
-  elif echo "$LABELS" | grep -qiE 'refactor'; then
+  elif has_label 'enhancement|feature'; then
+    TYPE="feat"
+  elif has_label 'refactor'; then
     TYPE="refactor"
-  elif echo "$LABELS" | grep -qiE 'docs|documentation'; then
+  elif has_label 'docs|documentation'; then
     TYPE="docs"
-  elif echo "$LABELS" | grep -qiE 'test|tests'; then
+  elif has_label 'test|tests'; then
     TYPE="test"
-  elif echo "$LABELS" | grep -qiE 'ci|github-actions'; then
+  elif has_label 'ci|github-actions'; then
     TYPE="ci"
-  elif echo "$LABELS" | grep -qiE 'chore|deps|dependencies'; then
+  elif has_label 'chore|deps|dependencies'; then
     TYPE="chore"
+  else
+    TYPE="feat"
   fi
 fi
 
-# ── Derive slug from title ─────────────────────────────────────────────────────
-if [[ -z "$SLUG" ]]; then
-  SLUG=$(echo "$TITLE" \
-    | tr '[:upper:]' '[:lower:]' \
-    | sed 's/[^-a-z0-9 ]/ /g' \
-    | tr -s ' ' \
-    | tr ' ' '-' \
-    | sed 's/^-//; s/-$//' \
-    | cut -c1-60)
+# ── Context file ──────────────────────────────────────────────────────────────
+CONTEXT_FILE="specs/context/${ISSUE_NUM}.md"
+
+emit_context() {
+  # Unquoted heredoc: each value is inserted once, verbatim — `|`, `&`, `\`, `$`
+  # and backticks in the title or body are never re-expanded.
+  cat << EOF
+---
+name: ${ISSUE_NUM}
+description: $(yaml_title "$TITLE")
+type: task
+source: github
+---
+
+# Task ${ISSUE_NUM}: ${TITLE}
+
+- **Type:** ${TYPE}
+- **Source:** GitHub issue #${ISSUE_NUM}
+- **State:** ${STATE}
+- **Labels:** ${LABELS:-none}
+- **Created:** $(date +%Y-%m-%d)
+
+## Description
+
+${BODY:-_No description provided._}
+
+## Notes
+${NOTES_MARKER}
+
+<!-- Add your notes, acceptance criteria, and context here -->
+
+EOF
+}
+
+write_context() {
+  mkdir -p specs/context
+  write_context_keeping_notes "$CONTEXT_FILE" emit_context
+  echo "Context saved to: $CONTEXT_FILE"
+}
+
+if [[ "$CONTEXT_ONLY" == "true" ]]; then
+  write_context
+  echo "Context-only mode: no branch change, no commit, no push."
+  exit 0
 fi
 
-# Sanitize slug — only allow [a-z0-9-]
-SLUG=$(echo "$SLUG" | sed 's/[^a-z0-9-]/-/g' | sed 's/-\+/-/g' | sed 's/^-//; s/-$//')
-
+# ── Branch name: <type>/<issue>/<slug> ────────────────────────────────────────
+if [[ -z "$SLUG" ]]; then
+  SLUG="$(derive_slug "$TITLE")"
+fi
+SLUG="$(sanitize_slug "$SLUG")"
 BRANCH_NAME="${TYPE}/${ISSUE_NUM}/${SLUG}"
 
 echo ""
 echo "Branch: $BRANCH_NAME"
 echo ""
 
-# ── Git operations ────────────────────────────────────────────────────────────
-# Check git status for uncommitted changes
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null; then
-  echo "Error: You have uncommitted changes. Commit or stash them before running this script." >&2
-  exit 1
-fi
-
-# Sync with default branch
-echo "Syncing with ${DEFAULT_BRANCH}..."
-git fetch origin "${DEFAULT_BRANCH}" --quiet 2>/dev/null || true
-git checkout "${DEFAULT_BRANCH}" --quiet 2>/dev/null || {
-  echo "Error: Failed to checkout '${DEFAULT_BRANCH}'." >&2
-  exit 1
-}
-git pull origin "${DEFAULT_BRANCH}" --quiet 2>/dev/null || {
-  echo "Error: Failed to pull '${DEFAULT_BRANCH}'." >&2
-  exit 1
-}
-
-# Check if branch already exists — switch automatically, no prompt
-if git rev-parse --verify "$BRANCH_NAME" &>/dev/null; then
-  echo "Branch '$BRANCH_NAME' already exists locally — switching to it."
-  git checkout "$BRANCH_NAME" || {
-    echo "Error: Failed to switch to existing branch '$BRANCH_NAME'." >&2
-    exit 1
-  }
-else
-  git checkout -b "$BRANCH_NAME" 2>/dev/null || {
-    echo "Error: Failed to create branch '$BRANCH_NAME'." >&2
-    exit 1
-  }
-  echo "Created branch: $BRANCH_NAME"
-fi
-
-# ── Create context file ───────────────────────────────────────────────────────
-mkdir -p specs/context
-
-CONTEXT_FILE="specs/context/${ISSUE_NUM}.md"
-
-cat > "$CONTEXT_FILE" << 'EOF'
----
-name: __ISSUE_NUM__
-description: "__TITLE__"
-type: task
-source: github
----
-
-# Task __ISSUE_NUM__: __TITLE__
-
-- **Type:** __TYPE__
-- **Source:** GitHub issue #__ISSUE_NUM__
-- **State:** __STATE__
-- **Labels:** __LABELS__
-- **Created:** __DATE__
-
-## Description
-
-__BODY__
-
-## Notes
-
-<!-- Add your notes, acceptance criteria, and context here -->
-
-EOF
-
-# Substitute placeholders with actual values (no further bash expansion after this).
-sed -i \
-  -e "s|__ISSUE_NUM__|${ISSUE_NUM}|g" \
-  -e "s|__TITLE__|${TITLE}|g" \
-  -e "s|__TYPE__|${TYPE}|g" \
-  -e "s|__STATE__|${STATE}|g" \
-  -e "s|__LABELS__|${LABELS:-none}|g" \
-  -e "s|__DATE__|$(date +%Y-%m-%d)|g" \
-  "$CONTEXT_FILE"
-
-# Substitute __BODY__ separately so multi-line body content lands verbatim.
-awk -v body="${BODY:-_No description provided._}" '{gsub(/__BODY__/, body); print}' "$CONTEXT_FILE" > "${CONTEXT_FILE}.tmp"
-mv "${CONTEXT_FILE}.tmp" "$CONTEXT_FILE"
-
-echo "Context saved to: $CONTEXT_FILE"
-
-# ── Commit the context file on the branch ─────────────────────────────────────
-# Only the file this script just generated — never the developer's other changes.
-if [[ -n "$(git status --porcelain -- "$CONTEXT_FILE")" ]]; then
-  git add -- "$CONTEXT_FILE"
-  git commit --quiet -m "chore(${ISSUE_NUM}): add task context
-
-Refs: ${ISSUE_NUM}" -- "$CONTEXT_FILE" || {
-    echo "Error: Failed to commit context file." >&2
-    exit 1
-  }
-  echo "Committed context file on ${BRANCH_NAME}."
-fi
-
-# ── Push to origin ────────────────────────────────────────────────────────────
-echo "Pushing to origin..."
-git push -u origin "$BRANCH_NAME" 2>/dev/null || {
-  echo "Error: Failed to push branch. Check your permissions." >&2
-  exit 1
-}
+# ── Git operations (shared steps in start-task-lib.sh) ────────────────────────
+DEFAULT_BRANCH="$(detect_default_branch)"
+checkout_task_branch "$BRANCH_NAME" "$DEFAULT_BRANCH"
+write_context
+commit_and_push_context "$ISSUE_NUM" "$CONTEXT_FILE" "$BRANCH_NAME"
 
 # ── Summary ───────────────────────────────────────────────────────────────────
 echo ""

@@ -14,6 +14,13 @@ set -euo pipefail
 #     cap each remaining file to PER_FILE_CAP lines so breadth is preserved and
 #     no single file can crowd out the signal.
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=sensitive.sh
+. "$SCRIPT_DIR/sensitive.sh"
+
+# Every path below is repo-root-relative: run from the root, whatever the caller's cwd.
+cd "$(git rev-parse --show-toplevel)"
+
 THRESHOLD="${COMMIT_GATHER_THRESHOLD:-500}"   # total changed lines at/under which we send the full diff
 PER_FILE_CAP="${COMMIT_GATHER_PER_FILE_CAP:-80}"  # lines shown per file when trimming a large change
 
@@ -30,10 +37,28 @@ is_noise() {
 # Cap stdin to N lines using awk (reads all input — no SIGPIPE under pipefail).
 cap() { awk -v n="$1" 'NR<=n'; }
 
-# Numeric line count without wc's leading whitespace.
+# Numeric line count of piped text, without wc's leading whitespace.
+# For a file, use `wc -l < "$f" | tr -d ' '`: piping wc's own output here counts 1.
 line_count() { wc -l | tr -d ' '; }
 
-if [ -z "$(git status --porcelain)" ]; then
+# Printed under a sensitive path's header instead of its content.
+sensitive_placeholder() { echo "----- $1 -----"; echo "[sensitive — content not shown]"; }
+
+# A merge, rebase, cherry-pick or revert in progress, or any unmerged entry.
+# Same rule as commit.sh, which stops in that state. Read-only.
+OP=""
+git_has() { [ -e "$(git rev-parse --git-path "$1")" ]; }
+if git_has MERGE_HEAD; then OP="merge"
+elif git_has rebase-merge; then OP="rebase"
+elif git_has rebase-apply; then OP="rebase or am"
+elif git_has CHERRY_PICK_HEAD; then OP="cherry-pick"
+elif git_has REVERT_HEAD; then OP="revert"
+fi
+HAS_UNMERGED=""
+[ -z "$(git ls-files -u)" ] || HAS_UNMERGED=1
+
+# An operation in progress is never "nothing to commit": the IN_PROGRESS section must show.
+if [ -z "$(git status --porcelain)" ] && [ -z "$OP" ] && [ -z "$HAS_UNMERGED" ]; then
   echo "NOTHING_TO_COMMIT"
   exit 0
 fi
@@ -57,22 +82,65 @@ echo
 echo "=== STATUS ==="
 git status --short
 
+if [ -n "$OP" ] || [ -n "$HAS_UNMERGED" ]; then
+  echo
+  echo "=== IN_PROGRESS ==="
+  echo "operation: ${OP:-none (unmerged paths only)}"
+  echo "unmerged paths:"
+  n_unmerged=0
+  while IFS= read -r -d '' f; do
+    printf '%s\n' "$f"; n_unmerged=$((n_unmerged + 1))
+  done < <(git diff --name-only --diff-filter=U -z)
+  [ "$n_unmerged" -gt 0 ] || echo "none"
+fi
+
+# Path lists, read NUL-separated (-z) so no path comes back quoted. Together they
+# are the paths `git add -A` stages in commit.sh.
+TRACKED=()
+while IFS= read -r -d '' f; do TRACKED+=("$f"); done < <(git diff --no-renames --name-only -z HEAD || true)
+UNTRACKED=()
+while IFS= read -r -d '' f; do UNTRACKED+=("$f"); done < <(git ls-files --others --exclude-standard -z)
+
+# Check the index as well as the working tree. An unstaged edit can hide a
+# staged rename from rename detection in the combined diff.
+sensitive_list="$(mktemp)"
+trap 'rm -f "$sensitive_list"' EXIT
+git diff --cached --name-status --find-renames -z | sensitive_diff_paths > "$sensitive_list"
+if git rev-parse --verify --quiet HEAD >/dev/null; then
+  git diff --name-status --find-renames -z HEAD | sensitive_diff_paths >> "$sensitive_list"
+fi
+SENSITIVE_TRACKED=()
+while IFS= read -r -d '' f; do SENSITIVE_TRACKED+=("$f"); done < "$sensitive_list"
+is_sensitive_preview() {
+  local path
+  if is_sensitive "$1"; then return 0; fi
+  for path in ${SENSITIVE_TRACKED[@]+"${SENSITIVE_TRACKED[@]}"}; do
+    if [ "$path" = "$1" ]; then return 0; fi
+  done
+  return 1
+}
+
 echo
 echo "=== SENSITIVE (auto-excluded by commit.sh) ==="
-git status --porcelain | sed 's/^...//' | grep -iE '(^|/)\.env|secret|credential|token|api-key|private-key|secret-key|gpg-key|ssh-key|access-key|password' || echo "none"
-
-UNTRACKED="$(git ls-files --others --exclude-standard)"
+n_sensitive=0
+for f in ${TRACKED[@]+"${TRACKED[@]}"} ${UNTRACKED[@]+"${UNTRACKED[@]}"}; do
+  if is_sensitive_preview "$f"; then printf '%s\n' "$f"; n_sensitive=$((n_sensitive + 1)); fi
+done
+[ "$n_sensitive" -gt 0 ] || echo "none"
 
 echo
 echo "=== DIFFSTAT (full — every tracked file, always) ==="
 git diff --stat HEAD || true
-if [ -n "$UNTRACKED" ]; then
+if [ "${#UNTRACKED[@]}" -gt 0 ]; then
   echo "-- untracked (new) --"
-  while IFS= read -r f; do
-    [ -z "$f" ] && continue
+  for f in "${UNTRACKED[@]}"; do
+    if [ -L "$f" ]; then
+      printf ' %s | symbolic link\n' "$f"
+      continue
+    fi
     [ -f "$f" ] || continue
-    printf ' %s | %s lines\n' "$f" "$(wc -l < "$f" 2>/dev/null | line_count)"
-  done <<< "$UNTRACKED"
+    printf ' %s | %s lines\n' "$f" "$(wc -l < "$f" 2>/dev/null | tr -d ' ')"
+  done
 fi
 
 echo
@@ -83,13 +151,12 @@ git log --oneline -3 || true
 # NOTE: this counts diff blob lines (context + headers + markers), not actual insertions+deletions.
 TRACKED_LINES=$(git diff HEAD | line_count)
 UNTRACKED_LINES=0
-if [ -n "$UNTRACKED" ]; then
-  while IFS= read -r f; do
-    [ -z "$f" ] && continue
-    [ -f "$f" ] || continue
-    n=$(wc -l < "$f" 2>/dev/null | line_count)
+if [ "${#UNTRACKED[@]}" -gt 0 ]; then
+  for f in "${UNTRACKED[@]}"; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    n=$(wc -l < "$f" 2>/dev/null | tr -d ' ')
     UNTRACKED_LINES=$((UNTRACKED_LINES + ${n:-0}))
-  done <<< "$UNTRACKED"
+  done
 fi
 TOTAL=$((TRACKED_LINES + UNTRACKED_LINES))
 
@@ -97,36 +164,47 @@ echo
 if [ "$TOTAL" -le "$THRESHOLD" ]; then
   echo "=== DIFF: FULL (total ${TOTAL} lines <= ${THRESHOLD}) ==="
   echo "--- tracked changes ---"
-  git diff HEAD || true
-  if [ -n "$UNTRACKED" ]; then
+  # Per file, so a sensitive file's diff is never printed.
+  if [ "${#TRACKED[@]}" -gt 0 ]; then
+    for f in "${TRACKED[@]}"; do
+      is_sensitive_preview "$f" && { sensitive_placeholder "$f"; continue; }
+      git --no-pager --literal-pathspecs diff --no-color HEAD -- "$f" || true
+    done
+  fi
+  if [ "${#UNTRACKED[@]}" -gt 0 ]; then
     echo "--- new file content ---"
-    git ls-files --others --exclude-standard -z \
-      | xargs -0 -I{} git --no-pager diff --no-color --no-index -- /dev/null {} 2>/dev/null || true
+    for f in "${UNTRACKED[@]}"; do
+      is_sensitive_preview "$f" && { sensitive_placeholder "$f"; continue; }
+      if [ -L "$f" ]; then printf '%s [symbolic link]\n' "$f"; continue; fi
+      [ -f "$f" ] || continue
+      git --no-pager diff --no-color --no-index -- /dev/null "$f" 2>/dev/null || true
+    done
   fi
 else
   echo "=== DIFF: TRIMMED (total ${TOTAL} lines > ${THRESHOLD}; noise dropped, ${PER_FILE_CAP} lines/file) ==="
   # Tracked changes, per-file capped, noise skipped.
-  while IFS= read -r f; do
-    [ -z "$f" ] && continue
+  for f in ${TRACKED[@]+"${TRACKED[@]}"}; do
+    is_sensitive_preview "$f" && { sensitive_placeholder "$f"; continue; }
     is_noise "$f" && { echo "----- $f -----"; echo "[noise — see --stat]"; continue; }
-    d=$(git --no-pager diff --no-color HEAD -- "$f" || true)
+    d=$(git --no-pager --literal-pathspecs diff --no-color HEAD -- "$f" || true)
     nf=$(printf '%s\n' "$d" | line_count)
     echo "----- $f -----"
     printf '%s\n' "$d" | cap "$PER_FILE_CAP"
     [ "${nf:-0}" -gt "$PER_FILE_CAP" ] && echo "... [truncated: ${nf} diff lines, showing first ${PER_FILE_CAP}]"
-  done < <(git diff --name-only HEAD)
+  done
   # New files, per-file capped, noise skipped.
-  if [ -n "$UNTRACKED" ]; then
+  if [ "${#UNTRACKED[@]}" -gt 0 ]; then
     echo "--- new file content (capped ${PER_FILE_CAP} lines/file) ---"
-    while IFS= read -r f; do
-      [ -z "$f" ] && continue
+    for f in "${UNTRACKED[@]}"; do
+      is_sensitive_preview "$f" && { sensitive_placeholder "$f"; continue; }
+      if [ -L "$f" ]; then printf '%s [symbolic link]\n' "$f"; continue; fi
       [ -f "$f" ] || continue
       is_noise "$f" && { echo "----- $f -----"; echo "[noise — see --stat]"; continue; }
-      n=$(wc -l < "$f" 2>/dev/null | line_count)
+      n=$(wc -l < "$f" 2>/dev/null | tr -d ' ')
       echo "----- $f -----"
       cap "$PER_FILE_CAP" < "$f"
       [ "${n:-0}" -gt "$PER_FILE_CAP" ] && echo "... [truncated: ${n} lines, showing first ${PER_FILE_CAP}]"
-    done <<< "$UNTRACKED"
+    done
   fi
 fi
 echo "=== END ==="

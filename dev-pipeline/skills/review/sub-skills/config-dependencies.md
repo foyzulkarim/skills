@@ -7,20 +7,22 @@ _Read `_protocol.md` first._
 
 ## Severity Calibration
 
-- 🔴 Critical: Known CVE in added/updated dependency, secret committed to source
-- 🟠 High: Unmaintained dependency added, lock file out of sync with package.json
-- 🟡 Medium: Missing env var documentation, new dep added without size/license check
+- 🔴 Critical: Known CVE in added/updated dependency
+- 🟠 High: Unmaintained dependency added, lock file out of sync with package.json, new required env var not documented
+- 🟡 Medium: New optional env var not documented, new dep added without size/license check
 - 💭 Low: Minor config improvement, optional hardening
 - ⚠️ Manual: Cannot verify from code — developer must check (e.g., CVE database, runtime behavior of config)
+
+**This check owns env var documentation, new env vars in all environments, vulnerable dependency versions, and the bundle size of a new dependency.** The documentation, migration, security, and performance checks do not flag them.
+
+**Owned by other checks — do not flag them here:** hardcoded secrets (security); removed or renamed env vars (migration).
 
 ## Focus Areas
 
 ### Environment Variables
 
 - New env vars are documented (README, .env.example, or config docs)
-- Removed env vars are noted with migration path if used in production
 - Default values are appropriate and safe (not dev-only defaults leaked to prod)
-- Secrets are never hardcoded — env vars used for all credentials
 
 ### Configuration Files
 

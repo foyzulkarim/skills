@@ -8,18 +8,21 @@ _Read `_protocol.md` first — including the 2-Level Tracing Protocol._
 ## Severity Calibration
 
 - 🔴 Critical: Unhandled rejection in critical path that can crash the process, race condition causing data corruption
-- 🟠 High: Async function called without `await` or `.catch`, resource leak in async error path
+- 🟠 High: Async function called without `await` or `.catch`
 - 🟡 Medium: Sequential awaits that could be `Promise.all`, Promise constructor anti-pattern
 - 💭 Low: Minor async cleanup improvement
 - ⚠️ Manual: Cannot verify from code — developer must test async behavior at runtime
+
+**This check owns unhandled rejections and sequential `await` / `Promise.all`.** The performance and code-quality checks do not flag them.
+
+**Owned by other checks — do not flag them here:** resource leaks in an error path and swallowed errors (error-handling); timers and listeners that are not cleared (runtime-behavior); an async Express route handler with no wrapper (express-patterns).
 
 ## Focus Areas
 
 - **Unhandled rejections:** Async functions called without `await` or `.catch`. Trace callers to see if ANYTHING in the call chain handles the rejection — do not flag if a top-level handler catches it.
 - **Sequential vs parallel:** Multiple independent `await` statements in sequence that could be `Promise.all`. `await` inside a loop when `Promise.all` with `.map()` would work.
 - **Race conditions:** State updates after async operations that don't check if the state is still relevant (e.g., React state updates after unmount), missing AbortController for cancellable operations.
-- **Resource cleanup:** `AbortController` not used for cancellable fetch, streams/connections not closed in error paths, setTimeout/setInterval not cleared when no longer needed.
-- **Error propagation:** `try/catch` blocks that swallow errors (empty catch, `catch(() => {})`, `.catch` that doesn't re-throw when it should).
+- **Cancellation:** `AbortController` not used for cancellable fetch.
 - **Promise constructor anti-patterns:** `new Promise((resolve) => someAsyncFn().then(resolve))` wrapping already-async code unnecessarily.
 
 ## Tracing

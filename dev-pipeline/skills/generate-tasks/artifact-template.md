@@ -1,5 +1,8 @@
 # Tasks
 
+> **Date:** [today's date]
+> **Issue:** [#123 for a GitHub issue, XYZ-123 for a Jira key] _(omit this row entirely when there is no linked issue — never `#none` or empty)_
+
 ## Task T1: [Clear, Specific Title]
 
 > **Status:** not started
@@ -7,7 +10,7 @@
 > **Effort:** [xs | s | m | l | xl]
 > **Priority:** [critical | high | medium | low]
 > **Depends on:** [T2, T3, or "None"]
-> **Satisfies REQs:** [R1, R2, ... or "N/A — no REQ linked"]
+> **Satisfies REQs:** [REQ IDs: R1, R2, … — with no REQ, the IDs of ARCH's Inferred Requirements]
 > **Footprint slice:** [which subset of ARCH's Change Footprint this task owns — e.g., "New: AuthService, AuthController; Modified: UserRepo (add findByEmail)"]
 > **High-risk areas touched:** [Areas of Impact entries with M/H risk this task touches, or "None"]
 
@@ -79,6 +82,9 @@ appear here._
 - `src/...` (silent-regression hotspot — covered by regression-guard tests above)
 - `src/...` (out of scope per ARCH "Out of Scope")
 
+**Also touches:** _(only after a split by mode: a Footprint file that another task also changes — name that task and the part of the file this task changes; omit when none)_
+- `src/...` (also touched by T[n]: [the part this task changes])
+
 ### TDD Sequence (optional)
 
 [If the order of test implementation matters — e.g., build the base class before
@@ -93,9 +99,27 @@ tasks, keep a short `#### Testable Seams` list (render, conditional states,
 handlers, a11y basics) that gets component tests. All other sections apply
 unchanged in every mode._
 
+_For `ui` and `checklist` tasks only, add this block directly below
+`### Verification Checklist`. Emit the heading and the table header, and
+leave the rows empty (the row below shows the format) — `/implement` fills one
+row per checklist item when the task is done, and `/review` reads it. Omit the block for `tdd` and `test-after` tasks: their tests
+are the evidence._
+
+```
+### Evidence
+
+| # | Checklist item | Observed result / command output | Screenshot | Date |
+|---|----------------|----------------------------------|------------|------|
+| 1 | [checklist item 1] | [what was observed, or the key output line; a pointer if long] | `specs/tasks/evidence/<N>-<slug>/T[n]-1.png` or "n/a" | [YYYY-MM-DD] |
+```
+
 _Multiple tasks: repeat the full `## Task T[n]` structure above under the single
 `# Tasks` heading._
 
 _Status values: `not started` (defined, not picked up) | `in progress`
-(implementation underway) | `done` (verification evidence produced) | `blocked`
-(cannot proceed — see notes). The implement skill updates this field as it works._
+(implementation underway) | `awaiting confirmation` (an autonomous `ui` task:
+evidence recorded, the developer has not confirmed it yet) | `done` (verification
+evidence produced) | `blocked` (cannot proceed — the reason and the changed
+files are in a `> **Blocked:**` line below the Status; those edits stay
+uncommitted until the task runs again). The implement skill
+updates this field as it works._

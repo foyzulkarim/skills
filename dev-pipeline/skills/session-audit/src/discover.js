@@ -4,6 +4,9 @@ import { homedir } from 'node:os';
 
 export const DEFAULT_PROJECTS_DIR = join(homedir(), '.claude', 'projects');
 const ACTIVE_SESSION_MS = 5 * 60 * 1000; // invariant 5: exclude the live session
+// Sidecar logs of the removed setup-cost-tracking skill. Old files can still exist;
+// a transcript is <uuid>.jsonl, so these are not sessions.
+const SIDECAR_SUFFIXES = ['.cost.jsonl', '.turn-boundaries.jsonl'];
 
 /**
  * Find main-session transcripts under a projects dir, newest first.
@@ -25,7 +28,7 @@ export function discoverSessions({
     let names;
     try { names = readdirSync(projectDir); } catch { continue; }
     for (const name of names) {
-      if (!name.endsWith('.jsonl')) continue;
+      if (!name.endsWith('.jsonl') || SIDECAR_SUFFIXES.some((x) => name.endsWith(x))) continue;
       const path = join(projectDir, name);
       let mtime;
       try { mtime = statSync(path).mtimeMs; } catch { continue; }

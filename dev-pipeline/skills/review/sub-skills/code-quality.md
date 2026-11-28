@@ -13,6 +13,8 @@ _Read `_protocol.md` first._
 - 💭 Low: Style inconsistency, minor refactoring opportunity, single-location magic number
 - ⚠️ Manual: Cannot verify from code — developer must check manually
 
+**Owned by other checks — do not flag them here:** `any` and non-null `!` (typescript-strictness); error handling and swallowed errors (error-handling); unhandled rejections and missing `await` (async-patterns); test presence and test names (test-coverage).
+
 ## Focus Areas
 
 ### Naming & Readability
@@ -34,20 +36,6 @@ _Read `_protocol.md` first._
 - Watch total file size, not just diff size — a small diff that grows an already-large (~1000+ line) file is an extraction signal; decompose, then add
 - No new conditional bolted onto an unrelated flow — that's a design smell, not a nit; repeated conditionals on the same shape signal a missing model or dispatcher
 
-### TypeScript Usage (if applicable)
-
-- No `any` types — use proper types or `unknown` with narrowing
-- Interfaces/types defined for function parameters and return values (not inline object shapes repeated)
-- Enums or union types used instead of magic strings/numbers
-- Nullability handled explicitly (no non-null assertions `!` without justification)
-
-### Error Handling Patterns
-
-- Errors caught at appropriate boundaries, not swallowed silently
-- Custom error types or error codes used for domain errors (not generic `throw new Error("...")`)
-- Async errors properly propagated (no missing `await`, no unhandled promise rejections)
-- Error messages include context useful for debugging
-
 ### Duplication & Abstraction
 
 - No copy-pasted logic blocks — shared code extracted when pattern repeats 3+ times
@@ -55,11 +43,11 @@ _Read `_protocol.md` first._
 - Utility functions live in appropriate shared modules
 - No feature-specific logic leaking into a shared/general-purpose module — keep logic in its owning layer
 - No bespoke near-duplicate of an existing canonical helper — reuse it instead
+- Interfaces/types defined for function parameters and return values (not inline object shapes repeated)
+- Enums or union types used instead of magic strings/numbers
 
 ### Testing Signals
 
-- New business logic has corresponding tests (or the PR notes why not)
-- Test names describe the expected behavior, not the implementation
 - No test code in production files, no production code in test files
 
 ### File & Directory Structure
@@ -98,7 +86,7 @@ _Read `_protocol.md` first._
 
 ### Layer Boundaries
 
-- Controllers handle HTTP concerns only; services handle business logic; repositories handle data
+- Controllers handle HTTP concerns only; services handle business logic; repositories handle data. A service takes no `req`/`res` object and throws no HTTP error
 - No circular dependencies introduced
 - Import style matches project convention (relative vs absolute, barrel files)
 - Code matches pattern references cited in task spec Implementation Notes (pipeline mode)

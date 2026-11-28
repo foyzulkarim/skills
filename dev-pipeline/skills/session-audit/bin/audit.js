@@ -5,7 +5,8 @@
  *   node bin/audit.js run [--max N]
  *     Digest every main session under ~/.claude/projects into metadata-only
  *     artifacts in audit_workdir/: manifest.json, l1_findings.json,
- *     overview.json. No LLM involved — this is L0+L1.
+ *     overview.json, inventory.json, and repairs.json (the one artifact that
+ *     carries command forms — src/repairs.js). No LLM involved — this is L0+L1.
  *
  *   node bin/audit.js views
  *     Render the Phase 1 landscape from the artifacts as one bounded text
@@ -20,10 +21,12 @@
 import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSessionFile, apiTurns, toolCalls, toolResults, totalContext } from '../src/parser.js';
-import { runRules, SEPARATE_RULES, THRESHOLDS } from '../src/rules.js';
+import { runRules, SEPARATE_RULES, THRESHOLDS, promptTurnStats, outlierTurns } from '../src/rules.js';
 import { discoverSessions, findSession, DEFAULT_PROJECTS_DIR } from '../src/discover.js';
 import { renderViews } from '../src/views.js';
-import { sessionRate, usd, PRICES } from '../src/pricing.js';
+import { sessionRate, sessionCache, usd, PRICES } from '../src/pricing.js';
+import { RepairLedger } from '../src/repairs.js';
+import { InventoryLedger, sessionSkills } from '../src/inventory.js';
 
 const PROJECTS_DIR = process.env.AUDIT_PROJECTS_DIR ?? DEFAULT_PROJECTS_DIR;
 const WORKDIR = process.env.AUDIT_WORKDIR ?? join(process.cwd(), 'audit_workdir');
@@ -66,31 +69,44 @@ function run() {
 
   const allFindings = [];
   const sessionStats = [];
-  const tools = {};
-  const models = {};
+  const tools = Object.create(null);
+  const models = Object.create(null);
   const gapBuckets = { 'lt_1m': zeroGap(), '1m_5m': zeroGap(), '5m_30m': zeroGap(), 'gt_30m': zeroGap() };
-  const dates = {};
-  const skills = {};
+  const dates = Object.create(null);
+  const skills = Object.create(null);
   // Models seen with no published rate. Their tokens count toward the headline
   // and nothing toward the dollar figure; the set is reported so the gap is
   // visible rather than silently deflating the total (src/pricing.js).
   const unpricedModels = new Set();
+  const repairs = new RepairLedger();
+  const inventory = new InventoryLedger();
+  // Prompt-turn sizes per project, for OUTLIER_TURN: the envelope needs every
+  // session of a project, so that rule runs once, after this loop.
+  const turnStats = Object.create(null);
 
   for (const s of sessions) {
     let entries;
-    try { entries = parseSessionFile(s.path); } catch { continue; }
+    try {
+      entries = parseSessionFile(s.path);
+    } catch (error) {
+      console.error(`Skipped unreadable session ${s.sessionId}: ${error.code ?? error.name}`);
+      continue;
+    }
     const turns = apiTurns(entries);
     const calls = toolCalls(entries);
     const results = new Map(toolResults(entries).map((r) => [r.toolUseId, r]));
-    const findings = runRules({ sessionId: s.sessionId, entries, hasSubagents: s.hasSubagents });
-    allFindings.push(...findings.map((f) => ({ ...f, project: s.project })));
-
-    let cacheRead = 0, cacheCreation = 0, inputTok = 0, outputTok = 0, peak = 0;
     // Per-session model mix, keyed by id → turns. Dollar pricing is per-session
     // (a directory-wide blended rate would misprice every session that didn't
     // match the directory's model split), so the mix has to be carried here and
-    // not only in the global `models` aggregate.
-    const sessionModels = {};
+    // not only in the global `models` aggregate. It is known before the rules
+    // run because the cache-read multiplier depends on it (src/pricing.js).
+    const sessionModels = Object.create(null);
+    for (const t of turns) if (t.model) sessionModels[t.model] = (sessionModels[t.model] ?? 0) + 1;
+    const price = sessionCache(sessionModels);
+    const findings = runRules({ sessionId: s.sessionId, entries, hasSubagents: s.hasSubagents, price });
+    for (const f of findings) allFindings.push({ ...f, project: s.project });
+
+    let cacheRead = 0, cacheCreation = 0, inputTok = 0, outputTok = 0, peak = 0;
     for (const t of turns) {
       const u = t.usage;
       cacheRead += u.cache_read_input_tokens ?? 0;
@@ -99,7 +115,6 @@ function run() {
       outputTok += u.output_tokens ?? 0;
       peak = Math.max(peak, totalContext(u));
       if (t.model) {
-        sessionModels[t.model] = (sessionModels[t.model] ?? 0) + 1;
         models[t.model] ??= { turns: 0, outputTokens: 0, cacheRead: 0, cacheCreation: 0 };
         models[t.model].turns++;
         models[t.model].outputTokens += u.output_tokens ?? 0;
@@ -136,7 +151,8 @@ function run() {
     const firstTs = timed[0]?.timestamp ?? null;
     // Headline and separate counterfactuals are split at the source. NO_SUBAGENT
     // prices "delegate the phase"; the other rules price "read less / read once".
-    // Both cover the same bytes, so summing them double-counts —
+    // Both cover the same bytes, so summing them double-counts. FAILURE_LOOP and
+    // CACHE_MISS_RATE (an upper bound over all cache writes) are separate too —
     // and every downstream figure that used to add them (project rollups, the
     // worst-sessions ranking, and now the dollar conversion) inherited that.
     const waste = findings.reduce((n, f) => n + (SEPARATE_RULES.has(f.rule) ? 0 : f.estWasteTokens), 0);
@@ -153,6 +169,11 @@ function run() {
     const { rate, pricedShare, unpriced } = sessionRate(sessionModels, date);
     for (const m of unpriced) unpricedModels.add(m);
 
+    repairs.add({ project: s.project, sessionId: s.sessionId, entries, price, rate });
+    inventory.add({ project: s.project, entries, price, rate });
+    const projectTurns = (turnStats[s.project] ??= []);
+    for (const turn of promptTurnStats({ sessionId: s.sessionId, entries })) projectTurns.push(turn);
+
     sessionStats.push({
       sessionId: s.sessionId,
       project: s.project,
@@ -168,11 +189,22 @@ function run() {
       separateWasteTokens: separateWaste,
       models: sessionModels,
       usdPerMTok: rate === null ? null : Number((rate * 1e6).toFixed(3)),
+      cacheReadMultiplier: Number(price.read.toFixed(4)),
       pricedShare: round3(pricedShare),
       wasteUsd: rate === null ? null : Number((waste * rate).toFixed(4)),
       separateWasteUsd: rate === null ? null : Number((separateWaste * rate).toFixed(4)),
       findingsByRule: countBy(findings, (f) => f.rule),
     });
+  }
+
+  // OUTLIER_TURN needs each project's envelope, so it runs after every session
+  // is digested. Zero waste: it changes no total, only adds findings.
+  const outliers = outlierTurns(turnStats);
+  const statsById = new Map(sessionStats.map((s) => [s.sessionId, s]));
+  for (const f of outliers) {
+    allFindings.push(f);
+    const st = statsById.get(f.sessionId);
+    if (st) st.findingsByRule[f.rule] = (st.findingsByRule[f.rule] ?? 0) + 1;
   }
 
   const pricedSessions = sessionStats.filter((s) => s.wasteUsd !== null);
@@ -184,7 +216,7 @@ function run() {
     projectsDir: PROJECTS_DIR,
     sessionsAudited: sessionStats.length,
     excludedActive,
-    auditorVersion: '0.2.0',
+    auditorVersion: '0.4.0',
     thresholds: THRESHOLDS,
     pricing: {
       unit: 'USD, from estWasteTokens × per-session blended input rate',
@@ -204,45 +236,30 @@ function run() {
   writeFileSync(join(WORKDIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
   writeFileSync(join(WORKDIR, 'l1_findings.json'), JSON.stringify(allFindings, null, 2));
   writeFileSync(join(WORKDIR, 'overview.json'), JSON.stringify(overview, null, 2));
+  writeFileSync(join(WORKDIR, 'inventory.json'), JSON.stringify(inventory.snapshot(), null, 2));
+  writeFileSync(join(WORKDIR, 'repairs.json'), JSON.stringify(repairs.snapshot({
+    minSessions: THRESHOLDS.repairMinSessions, confirmSessions: THRESHOLDS.repairConfirmSessions,
+  }), null, 2));
 
   console.log(`audited ${sessionStats.length} sessions (${excludedActive.length} active excluded)`);
-  // NO_SUBAGENT prices a different counterfactual (delegate the phase vs. read
-  // less), so it is reported beside the headline, never added to it.
+  // SEPARATE_RULES price different counterfactuals (delegate the phase, stop
+  // the loop sooner, an upper bound on all cache writes vs. read less), so each
+  // is reported beside the headline,
+  // never added to it — and never added to each other.
   const sumK = (pred) => Math.round(allFindings.filter(pred).reduce((n, f) => n + f.estWasteTokens, 0) / 1000);
   const sumUsd = (key) => sessionStats.reduce((n, s) => n + (s[key] ?? 0), 0);
+  const separate = [...SEPARATE_RULES].map((r) => `${r} ${sumK((f) => f.rule === r)}K`).join(', ');
   console.log(`findings: ${allFindings.length}, est. waste ~${sumK((f) => !SEPARATE_RULES.has(f.rule))}K tokens `
-    + `= ${usd(sumUsd('wasteUsd'))} `
-    + `(+${sumK((f) => SEPARATE_RULES.has(f.rule))}K / ${usd(sumUsd('separateWasteUsd'))} NO_SUBAGENT, separate counterfactual)`);
+    + `= ${usd(sumUsd('wasteUsd'))} (separate counterfactuals, not summed: ${separate})`);
   if (unpricedModels.size) {
     console.log(`note: ${(1 - manifest.pricing.pricedWasteShare) * 100 < 0.1 ? '<0.1' : Math.round((1 - manifest.pricing.pricedWasteShare) * 100)}% `
       + `of waste is on unpriced models (${[...unpricedModels].sort().join(', ')}) — dollar figures are a floor`);
   }
-  console.log(`artifacts written to ${WORKDIR}/{manifest,l1_findings,overview}.json`);
-}
-
-function sessionSkills(entries) {
-  const counts = new Map();
-  for (const e of entries) {
-    const content = e.message?.content;
-    if (e.type === 'assistant' && Array.isArray(content)) {
-      for (const b of content) {
-        if (b?.type === 'tool_use' && b.name === 'Skill' && typeof b.input?.skill === 'string') {
-          counts.set(b.input.skill, (counts.get(b.input.skill) ?? 0) + 1);
-        }
-      }
-    }
-    if (e.type === 'user') {
-      const text = typeof content === 'string' ? content
-        : Array.isArray(content) ? content.map((b) => (typeof b?.text === 'string' ? b.text : '')).join(' ') : '';
-      const m = text.match(/<command-name>\/?([\w:./-]+)<\/command-name>/);
-      if (m) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
-    }
-  }
-  return counts;
+  console.log(`artifacts written to ${WORKDIR}/{manifest,l1_findings,overview,inventory,repairs}.json`);
 }
 
 function rollupProjects(sessionStats) {
-  const projects = {};
+  const projects = Object.create(null);
   for (const s of sessionStats) {
     const p = (projects[s.project] ??= {
       sessions: 0, apiTurns: 0, cacheRead: 0, cacheCreation: 0, inputTok: 0,
@@ -267,7 +284,7 @@ function rollupProjects(sessionStats) {
 function zeroGap() { return { turns: 0, cacheCreation: 0 }; }
 function round3(x) { return Number(x.toFixed(3)); }
 function countBy(arr, key) {
-  const out = {};
+  const out = Object.create(null);
   for (const x of arr) out[key(x)] = (out[key(x)] ?? 0) + 1;
   return out;
 }

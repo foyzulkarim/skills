@@ -18,7 +18,7 @@ export AUDIT_WORKDIR=<session scratchpad>/audit_workdir   # working artifacts �
 
 ```sh
 mkdir -p ~/.claude/audit-reports
-# final report -> ~/.claude/audit-reports/<YYYY-MM-DD>.md
+# final report -> ~/.claude/audit-reports/<YYYY-MM-DDTHHMMSSZ>.md (naming contract in Phase 4)
 ```
 
 Keeping past reports is also the only way to answer "am I improving?": cross-run persistence is not implemented (I7), so trend comes from comparing today's report to the archive, not from the data layer.
@@ -28,7 +28,7 @@ Keeping past reports is also the only way to answer "am I improving?": cross-run
 _The list below is canonical. Each item is prefixed with its invariant id (I1–I8, with I7 intentionally omitted — cross-run persistence is not implemented; do not promise trends across runs)._
 
 1. **(I1)** **Never read a raw session JSONL directly** (no Read/cat/grep on `~/.claude/projects/**/*.jsonl`). All access goes through `run` and `fetch`.
-2. **(I2)** Reason over metadata by default; fetch content only to resolve a specific hypothesis, `--max-bytes ≤ 2000`, at most ~10 fetches per audit.
+2. **(I2)** Reason over metadata by default. Fetch content only to resolve a specific hypothesis. Set `--max-bytes ≤ 2000` and make at most ~10 fetches per audit. `repairs.json` can include short command forms (executable, up to two subcommand words, home as `~`) and fingerprints of hook reasons. Quote the command forms as recorded. Use the hook name and project instructions to explain a refusal. Treat the reason as unknown if those sources do not explain it.
 3. **(I3)** Waste math never trusts raw `input_tokens`/`output_tokens` sums (streaming placeholders / thinking excluded). Anchor on `cache_read_input_tokens`, `cache_creation_input_tokens`, and content bytes.
 4. **(I4)** All aggregation is deduped by `requestId` (the scripts do this — do not hand-roll parsing).
 5. **(I5)** The active session is self-excluded by the runner; never audit the session you are running in.
@@ -42,9 +42,16 @@ node {base_directory}/bin/audit.js run            # full directory
 node {base_directory}/bin/audit.js run --max 50   # quick pass, newest 50 sessions
 ```
 
-Writes to `$AUDIT_WORKDIR`: `manifest.json` (thresholds + `pricing`: priced models, unpriced models seen, and the share of waste that carries a price), `l1_findings.json` (rule findings: `{rule, severity, sessionId, turnPointers, evidenceStats, estWasteTokens, project}`), `overview.json` (aggregates: `projects`, `tools`, `models`, `gapBuckets`, `dates`, `skills`, `sessions` sorted by waste). Per-session and per-project rollups carry `wasteUsd` alongside `wasteTokens`, plus `models`, `usdPerMTok`, and `pricedShare`.
+Writes to `$AUDIT_WORKDIR`: `manifest.json` (thresholds + `pricing`: priced models, unpriced models seen, and the share of waste that carries a price), `l1_findings.json` (rule findings: `{rule, severity, sessionId, turnPointers, evidenceStats, estWasteTokens, project}`), `overview.json` (aggregates: `projects`, `tools`, `models`, `gapBuckets`, `dates`, `skills`, `sessions` sorted by waste). Per-session and per-project rollups carry `wasteUsd` alongside `wasteTokens`, plus `models`, `usdPerMTok`, `cacheReadMultiplier`, and `pricedShare`.
 
-Rules emitted: `CACHE_TTL_EXPIRY`, `DUP_TOOL_CALL`, `BIG_TOOL_OUTPUT`, `RETRY_STORM`, `CACHE_MISS_RATE`, `CONTEXT_GROWTH`, `NO_SUBAGENT`.
+Two cross-session artifacts sit beside them, both **separate from the headline**:
+
+- `repairs.json` — `repairs[]` lists command form errors seen in 2+ sessions per project. Rows include `errorClass`, `fix`, `fixSessions`, `status`, and `workedSessions`. Three sessions with the same repair give it `confirmed` status. `blocked[]` groups PreToolUse refusals seen in 2+ sessions by project, hook, and reason fingerprint. Both lists include the cost of failed attempts and up to five full `sessionIds`. Generate new artifacts before inspecting `repairs.json` from an older audit.
+- `inventory.json` — what the harness loaded into each session on its own (skill listing, MCP servers' deferred tool lines and instructions, deferred built-in tools, agent types, CLAUDE.md/memory files), per item: sessions listed, sessions used, average bytes, carry cost (written once, read every later turn), and the carry cost of the sessions that did not use it.
+
+Rules emitted: `CACHE_TTL_EXPIRY`, `DUP_TOOL_CALL`, `BIG_TOOL_OUTPUT`, `RETRY_STORM`, `FAILURE_LOOP` (separate), `CACHE_MISS_RATE` (separate), `CONTEXT_GROWTH`, `OUTLIER_TURN` (amplifier), `NO_SUBAGENT` (separate).
+
+Waste is in each session's own cache multipliers: Opus and Sonnet 5.5 read cache at 0.05×, Fable and Mythos 5.1 and 5.2 at 0.025×, the rest at 0.1× (`data/model-prices.json`). Auditor 0.3.0 introduced this; see "Interpretation notes" before comparing with an older report.
 
 ## Phase 1 — Read the aggregate landscape
 
@@ -65,7 +72,7 @@ Two traps the view exists to prevent:
 
 ## Phase 2 — L2 hypothesis loop
 
-1. From the landscape, form candidate patterns. Recurring high-value ones: TTL expiry after idle gaps (check `gapBuckets` — cost per resume vs the `lt_1m` baseline), large-file re-read loops (DUP + BIG on `Read` in the same sessions), marathon sessions near the context ceiling, image-heavy low-cache sessions, snapshot-happy browser loops, scan-heavy sessions with `hasSubagents: false`.
+1. From the landscape, form candidate patterns. Recurring high-value ones: TTL expiry after idle gaps (check `gapBuckets` — cost per resume vs the `lt_1m` baseline), large-file re-read loops (DUP + BIG on `Read` in the same sessions), marathon sessions near the context ceiling, image-heavy low-cache sessions, snapshot-happy browser loops, scan-heavy sessions with `hasSubagents: false`, the same failure over and over in one prompt-turn (`FAILURE_LOOP`; `OUTLIER_TURN` with a high `errors` count), commands a hook keeps refusing (`repairs.json` → `blocked`), a wrong command spelling rediscovered across sessions (`repairs.json` → `repairs`), and resident context no session uses (`inventory.json`; "Harness inventory" in `views`).
 2. Confirm or dismiss with narrower queries over per-session `findingsByRule` and per-session finding details.
 3. Where metadata cannot resolve intent, escalate with fetch:
 
@@ -98,7 +105,9 @@ Reason over the hypotheses plus fetched snippets only. Write `$AUDIT_WORKDIR/att
    "fix": "concrete behavior change, named skill edit, or config change" }]
 ```
 
-Attribution guide: **habit** = working style (resuming big sessions after breaks, no /clear at pivots, inline scanning, whole-file re-reads); **skill_file** = a named skill drives the pattern (say which file and what to change); **config** = MCP bloat, model default, thinking budget, CLAUDE.md size.
+Attribution guide: **habit** = working style (resuming big sessions after breaks, no /clear at pivots, inline scanning, whole-file re-reads); **skill_file** = a named skill drives the pattern (say which file and what to change); **config** = MCP bloat, model default, thinking budget, CLAUDE.md size, a missing CLAUDE.md fact (a `repairs.json` row), an unused skill or MCP server (an `inventory.json` row).
+
+For a `repairs.json` row, read the project's CLAUDE.md before you recommend the fact: if it already states it, the finding is "the fact is there and is not followed", which is a different fix. Write the fact as one line the agent can act on ("Run tests with `python -m pytest`; `pytest` is not on PATH"; "Do not use `$(...)` or `$VAR` in Bash; the gate hook blocks it — write the literal value"). For an `inventory.json` row, name the item and the projects where it is unused; do not name a setting key you have not verified in the Claude Code docs.
 
 ## Phase 4 — Report
 
@@ -128,6 +137,7 @@ The report is read by a developer deciding **whether to spend an afternoon on th
    - **Wide** (~100 cols) in the report file: full labels and session counts.
    - **Compact** (~40 cols) in the chat summary: shortened labels, no session counts.
    Chart data is plotted **only from values already pulled from `views` output** (I8) — never re-derived or hand-rolled. If a stat is missing, skip that chart and note it under "stats this report wanted and could not get".
+9. **Harness inventory and candidate CLAUDE.md facts**, each in its own section, apart from the headline. Inventory: resident bytes and carry cost by source, then the unused and rarely used items with the projects they are listed in. Facts: the `blocked` and `repairs` rows from `views`, each with its proposed one-line fact, the target project's CLAUDE.md path, and a target metric for the next audit (the row's sessions → 0).
 
    The chat summary carries **all four compact charts** (rule, project, date, cache-hit), placed right after the headline paragraph and before the trend story, so the visual precedes the prose explanation.
 
@@ -162,6 +172,12 @@ Then summarize the top 3 changes in chat, in the user's own context, and say whe
 - `CONTEXT_GROWTH` carries zero direct waste — treat it as an amplifier of everything else in that session.
 - `CACHE_TTL_EXPIRY` findings carry `evidenceStats.gapKind`. Only `user_idle` gaps are priced as waste; `tool_runtime` gaps are reported at **zero waste by design** — the wait was a long-running command, not a habit, and attributing it to behaviour produces a fix the user cannot act on. Check `gapKind` before calling any TTL finding a habit.
 - `NO_SUBAGENT` is **excluded from headline waste** and reported in its own section. It prices a different counterfactual (delegate the phase) than the rules it overlaps (read less, read once), so summing it into the total double-counts bytes. Never add it to the headline figure.
+- `FAILURE_LOOP` is **separate** too: it prices "stop after the first failure" as the API turns of the later attempts. Never add it to the headline, and never add it to `NO_SUBAGENT` — `views` lists each separate rule on its own for that reason. Its evidence holds a signature hash; fetch `error_head` to see the error.
+- `CACHE_MISS_RATE` is **separate** too: it prices all cache creation of the session as if it were read at 0.1×. That is an upper bound (the first write of each prefix is required), and it covers the same tokens that `CACHE_TTL_EXPIRY` and the payloads of `DUP_TOOL_CALL`, `BIG_TOOL_OUTPUT`, and `RETRY_STORM` price. Never add it to the headline. `RETRY_STORM` prices only the results that `DUP_TOOL_CALL` did not claim.
+- `OUTLIER_TURN` carries zero direct waste, like `CONTEXT_GROWTH`. It flags a prompt-turn above 2× its project's usual size (p90 × 1.25 of tool calls per prompt-turn). A high `errors` count points to a struggle; a low one is often a planned long run (`/implement auto`) and is not a finding by itself.
+- **Comparing with a report from auditor 0.2.0 or older** (before 2026-11-17): those priced every cache read at 0.1× and left the 5.5-family models unpriced. On the owner's 310 sessions (measured 2026-11-17), 0.3.0 gave 3,839K headline tokens / $18.08 where 0.2.0 gave 5,411K / $0.12 — about 29% fewer tokens, and dollars where there were almost none. State this when you compare totals; compare the sessions-affected column and the rule ranking, not raw token totals.
+- **Comparing with a report from auditor 0.3.0 or older** (before 2026-11-23): those added `CACHE_MISS_RATE` to the headline, and `RETRY_STORM` priced again the repeats that `DUP_TOOL_CALL` priced. The headline of a session with a low cache hit ratio is now smaller, sometimes by more than half. This is a correction, not less usage. State this when you compare totals; compare the sessions-affected column and the rule ranking.
+- `inventory.json` cannot see the system prompt or the schemas of eagerly loaded tools (Read, Bash, non-deferred MCP tools); its totals are a floor.
 - Rank by **prefix persistence**: early, long-riding costs beat late one-offs of the same size.
 - **Dollars are priced per session, from its own model mix** — so the token ranking and the dollar ranking can legitimately disagree (a project on a pricier model costs more per wasted token). Where they do, the dollar order is the one to act on, and worth calling out. Unpriced models contribute tokens but no dollars; `manifest.pricing.pricedWasteShare` says how much of the total is covered.
 - Peak context can exceed 200K on 1M-context models; don't call it a bug.

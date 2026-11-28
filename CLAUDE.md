@@ -8,7 +8,7 @@ A Claude Code plugin marketplace (`foyzulkarim/skills`) containing the `dev-pipe
 
 - **Current version:** see `dev-pipeline/.claude-plugin/plugin.json` — never restate it here.
 - **Language:** All documentation and comments are in English.
-- **No build system, test runner, or compiled code.** The entire value is in the `SKILL.md` files and bundled bash helper scripts.
+- **No build system, package manager, or compiled code.** Regression tests run with plain `bash` and `node --test` (see Testing). The entire value is in the `SKILL.md` files and bundled bash helper scripts.
 
 ### The 5-Phase Pipeline + QA Gate
 
@@ -145,20 +145,21 @@ When adding a new skill:
 - **generate-tasks** (Phase 3) — Reads ARCH (and the linked REQ) and emits verification-ready task specs as `TASKS-<N>-<slug>.md` alongside ARCH, each with a verification mode (tdd, test-after, ui, or checklist) and a matching verification plan. ARCH's `> **Tasks:**` header row names the file.
 - **implement** (Phase 4) — Implements tasks from `TASKS-<N>-<slug>.md` (with ARCH for context), routing each to its verification mode (bundled `modes/*.md`, loaded per task): tdd (RED-GREEN-REFACTOR), test-after (increment then cover), ui (evidence-backed human checklist), checklist (command outcomes). Collaborative by default; `auto` runs one task or the whole plan behind a single approval gate, with one task-scoped commit per task.
 - **review** (Phase 5) — Triage-first review with up to 17 domain-specific checks. Two modes: pipeline (verifies task implementation against ARCH/REQ, including each task's verification-mode evidence) and general (PR/branch/staged). Checks are plain reference files (`sub-skills/<check>.md`, **not independently invocable skills**) dispatched via parallel Agent tool calls; each agent reads the shared `sub-skills/_protocol.md` (role, false-positive rules, tracing protocol, output format) plus its check file, and receives a filtered diff, tech stack summary, `CLAUDE.md` content, and (pipeline mode) ARCH + REQ content.
-- **plan-qa** (post-implementation QA gate, independent of review) — QA planning. The developer chooses whether to run it before, alongside, or after `/review`. Three entry modes: pipeline (from ARCH), general (from a PR/branch diff), and bug (`/plan-qa bug #123` or `bug "<description>"` — the repro case asserting the fixed behavior plus regression smoke). Interviews the developer (walk the artifacts → mine the developer → confirm) to turn the specs and the diff into an executable QA specification: cases with tagged steps (`[bash]`/`[browser]`), `Guard:`-codified project traps, a Coverage Map over every changed file, logical identities (credentials come from the run's env file, never the plan), preconditions (P0 = automated suite), parallelism decided at plan time as **lanes** (collision rules over shared identities/state, lane 1 pinned for operator handoffs and log correlation), and named operator handoffs. Every Expected line is falsifiable — `[assert]` (machine-verifiable), `[judge]` with an explicit criterion, or `[judge-visual]` judged from a captured screenshot. Plans are environment-portable: relative URLs only, `[bash local-only]` tags for process-local steps. Outputs `/specs/qa/QA-<N>-<slug>.md`. Declaration skill: nothing project-specific is baked in; scenario types are open-ended (browser + shell today; storybook, performance, accessibility later). Skip when the change has no running surface worth driving.
-- **execute-qa** (post-implementation QA gate, independent of review) — Executes a QA specification as written against a chosen environment (`--env <name>` loads a gitignored `.env.qa.<name>`; `--base <url>` overrides; environment failures fail hard at preconditions). Preconditions first (red P0 = no run), cases in order with their tagged drivers and guards, verbatim operator handoffs. `[browser]` steps run through the bundled `qa-browser.mjs` daemon (persistent headed Playwright session, one JSON line + exit code per command, per-lane isolated contexts via `--ctx`, auto-screenshot on failure); multi-lane plans run one subagent per lane and merge into the results. `[assert]` lines verify mechanically; `[judge]`/`[judge-visual]` lines are judged only against the plan's written criterion, with evidence quoted and ambiguity escalating to PARTIAL — never a guessed PASS. Writes verdicts (PASS / PASS (judged) / FAIL / PARTIAL / SKIPPED) and findings to `/specs/qa/QA-RESULTS-<N>-<slug>.md`, appending one section per run; never modifies the plan.
+- **plan-qa** (post-implementation QA gate, independent of review) — QA planning. The developer chooses whether to run it before, alongside, or after `/review`. Three entry modes: pipeline (from ARCH), general (from a PR/branch diff), and bug (`/plan-qa bug #123` or `bug "<description>"` — the repro case asserting the fixed behavior plus regression smoke). Interviews the developer (walk the artifacts → mine the developer → confirm) to turn the specs and the diff into an executable QA specification: cases with tagged steps (`[bash]`/`[browser]`), `Guard:`-codified project traps, a Coverage Map over every changed file, logical identities (credentials come from the run's env file, never the plan), preconditions (P0 checks the target environment and required environment values), parallelism decided at plan time as **lanes** (collision rules over shared identities/state, lane 1 pinned for operator handoffs and log correlation), and named operator handoffs. Every Expected line is falsifiable — `[assert]` (machine-verifiable), `[judge]` with an explicit criterion, or `[judge-visual]` judged from a captured screenshot. Plans are environment-portable: relative URLs only, `[bash local-only]` tags for process-local steps. Outputs `/specs/qa/QA-<N>-<slug>.md`. Declaration skill: nothing project-specific is baked in; scenario types are open-ended (browser + shell today; storybook, performance, accessibility later). Skip when the change has no running surface worth driving.
+- **execute-qa** (post-implementation QA gate, independent of review) — Executes a QA specification as written against a chosen environment (`--env <name>` loads a gitignored `.env.qa.<name>`; `--base <url>` overrides; environment failures fail hard at preconditions). P0 checks the target environment and required values. The executor skips unit and integration suite preconditions. Cases run in order with their tagged drivers and guards. Operator handoffs pause for the developer. `[browser]` steps run through the bundled `qa-browser.mjs` daemon (persistent headed Playwright session, one JSON line + exit code per command, per-lane isolated contexts via `--ctx`, auto-screenshot on failure); multi-lane plans run one subagent per lane and merge into the results. `[assert]` lines verify mechanically; `[judge]`/`[judge-visual]` lines are judged only against the plan's written criterion, with evidence quoted and ambiguity escalating to PARTIAL — never a guessed PASS. Writes verdicts (PASS / PASS (judged) / FAIL / PARTIAL / SKIPPED) and findings to `/specs/qa/QA-RESULTS-<N>-<slug>.md`, appending one section per run; never modifies the plan.
 
 ### Supporting skills (non-phase)
 
-- **start-task** — Pre-pipeline bootstrap, zero-confirmation by default. Detects the task source from the args (GitHub issue number, Jira key, local spec path, or ad-hoc), fetches the task, derives `{type}/{number}/{slug}`, then a bundled script (`gh-start-task.sh`, GitHub path) or manual git steps sync main, create and push the branch, and write `specs/context/<id>.md`. Rejects local spec paths containing `..` to prevent path traversal.
+- **start-task** — Starts a branch from a GitHub issue, Jira issue, local spec, or brief. The bundled tracker scripts can write `specs/context/<id>.md` in context-only mode. Local spec paths that contain `..` are rejected.
+- **code-quality** — Reviews design, tests, and performance in working code. Applies behavior-preserving fixes after the developer approves the findings.
 - **sync-skills** — Natural-language wrapper over `scripts/sync-skills.sh`. The user names a harness ("copy the skills to oh-my-pi"); the skill resolves it to a skills directory via `scripts/sync-targets.json` and runs the sync. Maps canonical aliases (`claude`, `oh-my-pi`, `opencode`) directly; unknown aliases probe conventional paths, confirm with the user, and offer to persist the mapping. Use only when the user asks to copy/sync/push the skills to another harness — never trigger automatically.
 - **commit** — Standalone one-shot conventional commit. Bundled scripts (`gather.sh`/`commit.sh`) own all git inspection and mutation; the diff is adaptively curated in bash so the LLM drafts the message in a single pass. Zero-confirmation by default; `ask` argument enables draft confirmation and selective staging. Automatically excludes files matching sensitive patterns (`.env`, `secret`, `credential`, `token`, `api-key`, `private-key`, `password`) from staging, and unstages embedded git repositories (a nested `.worktrees/<N>` or stray clone that `git add -A` would commit as a `160000` gitlink) while preserving `.gitmodules`-registered submodules.
-- **session-stats** — Terminal dashboard of the current session. A bundled script (`dashboard.sh`) locates the transcript JSONL via `CLAUDE_CODE_SESSION_ID`, aggregates tokens/cost/tools with `jq`, and prints cards; the LLM only relays the output verbatim.
+- **session-stats** — Terminal dashboard of the current session. A bundled script (`dashboard.sh`) locates the transcript JSONL via `CLAUDE_CODE_SESSION_ID`, aggregates messages, tokens, cache use, and tool calls with `jq`, and prints cards; the LLM only relays the output verbatim.
 - **setup-cost-tracking** — One-time system-level setup for per-session cost capture. Wires logger scripts into the Claude Code statusline and Stop hooks, **preserving any existing user configuration**. Idempotent; safe to re-run. Additive only — backs up settings files before editing and records the original command for reversal.
 - **move-to-worktree** — Parks the current clean, pushed feature branch in `.worktrees/<issue#>` and returns the primary checkout to the default branch, for parallel Phase 4 lanes. Git only — no dependency install, no port allocation; a bundled script (`move-to-worktree.sh`) owns all mutation. Requires `.worktrees/` to be gitignored in the target repo and hard-stops otherwise, since a nested worktree that git can see gets committed as an embedded gitlink.
 - **finish-worktree** — Teardown counterpart, run after the issue's PR has squash-merged and the issue has closed. Verifies the merge via `gh` (PR merged, tip matches, issue closed, remote branch gone), then removes the worktree and deletes the local branch. A bundled script (`finish-worktree.sh`) owns all mutation.
-- **archive-issue** — Retires a closed issue's `specs/` artifacts into the GitHub wiki. Resolves everything from the issue number via `gh issue view` and the artifact naming contract (no script — this is markdown authoring). Wiki push requires explicit confirmation.
-- **release-notes** — Drafts a `CHANGELOG.md` entry from commits since the last git tag; suggests the next semver version from that tag, never from a project manifest.
+- **archive-issue** — Archives GitHub issue artifacts to the wiki after the PR merges and the issue closes. Archives selected Jira artifacts to Confluence from the feature branch. Publication and cleanup require the developer's approval.
+- **release-notes** — Drafts a `CHANGELOG.md` entry and suggests the next semantic version. The latest Git tag supplies the default baseline. The developer chooses the baseline if the tag and changelog versions differ.
 
 ### Pipeline entry points (three scenarios)
 
@@ -179,7 +180,7 @@ The QA gate (`/plan-qa` → `/execute-qa`) attaches to any scenario whose change
 - `/specs/qa/QA-RESULTS-<N>-<slug>.md` — produced by execute-qa; same stem as the plan with a `RESULTS` infix, one appended section per run — results never go into the plan file
 - Existing `REQ-<slug>.md` / `ARCH-<slug>.md` files from before 5.0.0 keep working — both naming shapes are read indefinitely, no migration required. Pre-split ARCH docs with embedded `# Tasks` also keep working (implement's legacy detection falls back to the embedded section; run `/generate-tasks` to migrate)
 
-**Important:** These artifacts merge to `master` with their feature branch and are retired to the GitHub wiki afterwards, once the PR has merged and the issue has closed — run `/archive-issue <issue#>` then.
+**GitHub issues.** Keep these artifacts in the PR. Run `/archive-issue <issue#>` after the PR merges and the issue closes.
 
 ## SKILL.md format
 
@@ -228,7 +229,7 @@ Commits follow **Conventional Commits**:
 
 ### Pull request requirements
 
-- Leave `specs/` artifacts in place — they merge with the branch and get archived after. There is no pre-PR hygiene gate; retire them with `/archive-issue <issue#>` once the PR merges and the issue closes.
+- Keep GitHub issue artifacts in the PR so the archive skill can read them after merge. The Jira archive workflow uses approved artifacts from the feature branch.
 - Test skills locally:
   ```bash
   scripts/sync-skills.sh push <skill-name>
@@ -239,7 +240,7 @@ Commits follow **Conventional Commits**:
 - **No build system** — this repo contains no `package.json`, `pyproject.toml`, `Cargo.toml`, or equivalent.
 - **Bash** — helper scripts are portable bash (macOS and Linux). They require standard utilities: `git`, `jq`, `find`, `grep`, `awk`, `sed`.
 - **git ≥ 2.22** — `move-to-worktree` and `finish-worktree` use `git branch --show-current` (2.22) and `git worktree remove` (2.17). `gh` is additionally required by `finish-worktree`, `archive-issue`, and `start-task`'s GitHub path.
-- **Node.js** — only required when running `setup-cost-tracking` (statusline scripts are JS).
+- **Node.js** — required by browser QA, session audit, and the cost-tracking scripts.
 - **Markdown + YAML frontmatter** — every `SKILL.md` has YAML frontmatter followed by a long markdown body defining agent behavior.
 
 ## Testing
@@ -268,6 +269,17 @@ The `scripts/sync-skills.sh` helper copies repo skills into `~/.claude/skills/` 
 ```bash
 bash dev-pipeline/skills/plan-architecture/file-tree.sh
 bash dev-pipeline/skills/plan-architecture/search-codebase.sh --help
+```
+
+### Regression tests
+
+The tests use disposable repositories and stub CLIs. They make no network calls.
+
+```bash
+bash tests/tracker-git.test.sh                                    # commit, worktree, search, start-task, archive Git contracts
+node --test dev-pipeline/skills/execute-qa/qa.test.mjs             # QA driver and clip generation
+node --test dev-pipeline/skills/session-audit/test/audit.test.mjs  # session audit artifacts
+bash dev-pipeline/skills/session-stats/test/dashboard.test.sh      # session dashboard
 ```
 
 ## Security considerations

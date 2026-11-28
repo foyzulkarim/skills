@@ -13,6 +13,8 @@ _Read `_protocol.md` first — including the 2-Level Tracing Protocol._
 - 💭 Low: Minor optimization (useMemo/useCallback), minor hook cleanup
 - ⚠️ Manual: Cannot verify from code — developer must test in browser
 
+**This check owns re-renders.** The performance check does not flag them.
+
 ## Focus Areas
 
 - **Hooks rules violations:** Hooks called conditionally (inside `if`/`switch`/loops), called after early returns — these cause "rendered more/fewer hooks than previous render" crashes
