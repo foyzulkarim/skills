@@ -1,5 +1,42 @@
 # Changelog
 
+## v6.3.0 — 2026-11-28
+
+### Features
+
+- **Jira and Confluence tracker support (`#54`)** — `/start-task` accepts Jira keys
+  (`PROJ-42`) as a task source. `/archive-issue` archives approved Jira artifacts to
+  Confluence. (4d89aa3)
+- **Bugfix planning and verification evidence (`#54`)** — the pipeline plans bugfixes, and
+  tasks record verification evidence for review. (4d89aa3)
+- **QA browser assertions and case clips (`#54`)** — `/execute-qa` supports more browser
+  assertions and records a clip for each case. (4d89aa3)
+- **Session auditing and stats (`#54`)** — `session-audit` covers more cases, and the
+  `session-stats` dashboard is simpler. (4d89aa3)
+- **`code-quality` skill (`#54`)** — reviews design, tests, and performance, then applies
+  behavior-preserving fixes after the developer approves the findings. (4d89aa3)
+- **Shared `agents` sync target** — `scripts/sync-skills.sh --to agents` pushes skills to
+  `~/.agents/skills`, the shared Agent Skills directory that Codex and OpenCode read.
+  Claude Code does not read it. (4dceca4)
+
+### Fixes
+
+- `commit` and the worktree skills have stronger safeguards, including the worktree
+  ignore check and the symlink preview (`#54`, 4d89aa3).
+- `release-notes` handles a mismatch between the latest tag and the latest changelog
+  version (`#54`, 4d89aa3).
+- `start-task` keeps notes and fails on Jira read errors (`#54`, 4d89aa3).
+- `implement` lets approved H-risk steps resume (`#54`, 4d89aa3).
+- `execute-qa` shares shutdown, saves the manifest, and accepts SKIPPED clips
+  (`#54`, 4d89aa3).
+- `session-audit` repairs its index and uses safe dictionaries (`#54`, 4d89aa3).
+- `archive-issue` uploads only approved repo images (`#54`, 4d89aa3).
+
+### Maintenance
+
+- Regression tests for the scripts, QA driver, and session audit (`#54`, 4d89aa3).
+- READMEs, `CLAUDE.md`, and the ideas and cleanup backlog updated (`#54`, 4d89aa3).
+
 ## v6.2.1 — 2026-09-04
 
 ### Maintenance
