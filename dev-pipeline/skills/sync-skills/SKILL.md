@@ -36,11 +36,15 @@ does not exist, stop and tell the user to run this from the skills repo checkout
 
      | User phrasing | Canonical alias |
      |---------------|-----------------|
+     | `agents`, `~/.agents`, `"all agents"`, `"shared agents dir"`, `codex` | `agents` |
      | `claude`, `~/.claude`, `claude-code` | `claude` |
      | `omp`, `oh-my-pi`, `"oh my pi"` | `oh-my-pi` |
      | `oc`, `opencode` | `opencode` |
      | `kimi` | `kimi` (unmapped — discovery fallback) |
-     | `codex` | `codex` (unmapped — discovery fallback) |
+
+     `agents` is the shared Agent Skills directory. Codex and OpenCode read it.
+     Claude Code does not read it. OpenCode also reads `~/.claude/skills`, so a
+     skill pushed to both `agents` and `claude` shows twice in OpenCode.
 
      Quote any alias that contains a space or shell metacharacter when passing
      it to `--to`. To see the full current list:

@@ -117,7 +117,7 @@ Drafts a changelog entry and suggests the next semantic version. The latest Git 
 
 ### /sync-skills (supporting)
 
-Natural-language wrapper over `scripts/sync-skills.sh` for distributing this plugin's skills to other agent harnesses. The user names a harness ("copy the skills to oh-my-pi"); the skill resolves the alias to a skills directory via `scripts/sync-targets.json` (mapped: `claude`, `oh-my-pi`, `opencode`) and runs the sync. Unknown aliases probe conventional paths (`~/.<name>/skills`, `~/.config/<name>/skills`), confirm with the user, and offer to persist the mapping. All mutation lives in the script — the skill parses intent, invokes, and relays.
+Natural-language wrapper over `scripts/sync-skills.sh` for distributing this plugin's skills to other agent harnesses. The user names a harness ("copy the skills to oh-my-pi"); the skill resolves the alias to a skills directory via `scripts/sync-targets.json` (mapped: `agents` → shared `~/.agents/skills`, `claude`, `oh-my-pi`, `opencode`) and runs the sync. Unknown aliases probe conventional paths (`~/.<name>/skills`, `~/.config/<name>/skills`), confirm with the user, and offer to persist the mapping. All mutation lives in the script — the skill parses intent, invokes, and relays.
 
 ### /session-stats (supporting)
 

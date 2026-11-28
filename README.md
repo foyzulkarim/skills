@@ -176,7 +176,7 @@ Each copy gets a `.synced-from` marker so the script only touches directories it
 | `scripts/sync-skills.sh list-targets` | Print all configured harness aliases and their resolved directories |
 | `scripts/sync-skills.sh push --force <skill>` | Overwrite even an unmanaged (unmarked) directory at the target |
 
-**Harness targets:** `scripts/sync-targets.json` maps harness aliases to skills dirs (`~` is expanded). Current entries: `claude` → `~/.claude/skills`, `oh-my-pi` → `~/.omp/skills`, `opencode` → `~/.config/opencode/skills`.
+**Harness targets:** `scripts/sync-targets.json` maps harness aliases to skills dirs (`~` is expanded). Current entries: `agents` → `~/.agents/skills` (shared Agent Skills directory; Claude Code does not read it), `claude` → `~/.claude/skills`, `oh-my-pi` → `~/.omp/skills`, `opencode` → `~/.config/opencode/skills`.
 
 **Prefer natural language?** The `/sync-skills` skill wraps the script for you — say *"copy `commit` and `implement` to oh-my-pi"* and it handles alias resolution and discovery of new harnesses.
 
