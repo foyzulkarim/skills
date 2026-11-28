@@ -36,13 +36,13 @@ No arguments — it operates on the branch currently checked out. The script:
    `/finish-worktree`), then pushes any
    local-only commits and checks out the default branch (this must happen *before*
    the worktree is created — git refuses to check out a branch in two places).
-3. `git worktree add .worktrees/<issue#> <branch>` — nested inside the repo root,
+3. Attempts a fast-forward of the default branch. If it fails, reports the Git error and checks the local default branch.
+   Checks its ignore rules before creating the worktree. If the rule is missing, returns to the task branch.
+4. `git worktree add .worktrees/<issue#> <branch>` — nested inside the repo root,
    never a `../` sibling. The context file `specs/context/<issue#>.md`
    travels with the branch (it's committed). If this step fails, the script returns
    the primary checkout to the feature branch rather than stranding it on the
    default branch with no lane created.
-4. Fast-forwards the default branch **after** the lane is parked. A failure here is
-   reported as a warning, not an error — the move already succeeded.
 
 Non-zero exit → hard-stop, print stderr verbatim.
 

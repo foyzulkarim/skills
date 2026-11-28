@@ -134,6 +134,10 @@ git diff --stat HEAD || true
 if [ "${#UNTRACKED[@]}" -gt 0 ]; then
   echo "-- untracked (new) --"
   for f in "${UNTRACKED[@]}"; do
+    if [ -L "$f" ]; then
+      printf ' %s | symbolic link\n' "$f"
+      continue
+    fi
     [ -f "$f" ] || continue
     printf ' %s | %s lines\n' "$f" "$(wc -l < "$f" 2>/dev/null | tr -d ' ')"
   done
@@ -149,7 +153,7 @@ TRACKED_LINES=$(git diff HEAD | line_count)
 UNTRACKED_LINES=0
 if [ "${#UNTRACKED[@]}" -gt 0 ]; then
   for f in "${UNTRACKED[@]}"; do
-    [ -f "$f" ] || continue
+    [[ -f "$f" && ! -L "$f" ]] || continue
     n=$(wc -l < "$f" 2>/dev/null | tr -d ' ')
     UNTRACKED_LINES=$((UNTRACKED_LINES + ${n:-0}))
   done
@@ -171,6 +175,8 @@ if [ "$TOTAL" -le "$THRESHOLD" ]; then
     echo "--- new file content ---"
     for f in "${UNTRACKED[@]}"; do
       is_sensitive_preview "$f" && { sensitive_placeholder "$f"; continue; }
+      if [ -L "$f" ]; then printf '%s [symbolic link]\n' "$f"; continue; fi
+      [ -f "$f" ] || continue
       git --no-pager diff --no-color --no-index -- /dev/null "$f" 2>/dev/null || true
     done
   fi
@@ -191,6 +197,7 @@ else
     echo "--- new file content (capped ${PER_FILE_CAP} lines/file) ---"
     for f in "${UNTRACKED[@]}"; do
       is_sensitive_preview "$f" && { sensitive_placeholder "$f"; continue; }
+      if [ -L "$f" ]; then printf '%s [symbolic link]\n' "$f"; continue; fi
       [ -f "$f" ] || continue
       is_noise "$f" && { echo "----- $f -----"; echo "[noise — see --stat]"; continue; }
       n=$(wc -l < "$f" 2>/dev/null | tr -d ' ')

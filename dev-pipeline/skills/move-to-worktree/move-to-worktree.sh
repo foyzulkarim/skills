@@ -31,7 +31,7 @@ ISSUE_NUM="${BASH_REMATCH[1]}"
 # existing refs/remotes/origin/<branch>; "(unknown)" or no value stops the script.
 # No hard-coded 'main': on a 'master' repo it would check out the wrong branch.
 # The same function is in start-task-lib.sh and finish-worktree.sh (a skill
-# cannot source another skill's file); tests/contracts-d.test.sh keeps them equal.
+# cannot source another skill's file); tests/tracker-git.test.sh checks their shared contract.
 detect_default_branch() {
   local branch
   branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || true)"
@@ -119,11 +119,7 @@ if [[ -e "$WORKTREE_DIR" ]]; then
 fi
 
 # ── Free the branch, then check it out in its own worktree ───────────────────
-# git refuses to check out one branch in two places, so the primary must leave
-# the feature branch first. That makes this the only window where a failure can
-# strand the primary off the branch with no worktree to show for it — so the
-# worktree is created immediately after, and anything that can fail without
-# costing the lane (the default-branch fast-forward) is deferred past it.
+# Leave the task branch so Git can check it out in the new worktree.
 WORKTREES_PARENT="$(dirname "$WORKTREE_DIR")"
 CREATED_PARENT=no
 [[ -d "$WORKTREES_PARENT" ]] || CREATED_PARENT=yes
@@ -137,8 +133,10 @@ if ! CHECKOUT_ERR="$(git checkout "$DEFAULT_BRANCH" --quiet 2>&1)"; then
   exit 1
 fi
 
-# The primary checkout is now on the default branch, whose .gitignore is the one
-# that protects it. Repeat the ignore check here, before the worktree exists.
+# A fast-forward can remove the ignore rule. Check the resulting checkout.
+if ! git pull --ff-only origin "$DEFAULT_BRANCH" --quiet; then
+  echo "Warning: could not fast-forward ${DEFAULT_BRANCH}; checking its local ignore rules." >&2
+fi
 if ! git check-ignore -q ".worktrees/${ISSUE_NUM}"; then
   echo "Error: '.worktrees/' is not ignored on the default branch '${DEFAULT_BRANCH}'." >&2
   echo "A worktree nested there would be committed as an embedded git repository." >&2
@@ -159,13 +157,6 @@ if ! git worktree add "$WORKTREE_DIR" "$BRANCH"; then
   git checkout "$BRANCH" --quiet || \
     echo "Warning: could not return to '${BRANCH}'; run 'git checkout ${BRANCH}' yourself." >&2
   exit 1
-fi
-
-# Non-critical: the lane is already parked. A stale default branch is a one-command
-# fix, so a failure here must not read as "the move failed".
-if ! git pull --ff-only origin "$DEFAULT_BRANCH" --quiet; then
-  echo "Warning: worktree created, but ${DEFAULT_BRANCH} could not be fast-forwarded." >&2
-  echo "Run 'git pull --ff-only origin ${DEFAULT_BRANCH}' when convenient." >&2
 fi
 
 # ── Summary ───────────────────────────────────────────────────────────────────

@@ -59,7 +59,7 @@ trap 'rm -f "$GIT_ERR"' EXIT
 # existing refs/remotes/origin/<branch>; "(unknown)" or no value stops the script.
 # No hard-coded 'main': on a 'master' repo it would reject the primary checkout.
 # The same function is in start-task-lib.sh and move-to-worktree.sh (a skill
-# cannot source another skill's file); tests/contracts-d.test.sh keeps them equal.
+# cannot source another skill's file); tests/tracker-git.test.sh checks their shared contract.
 detect_default_branch() {
   local branch
   branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@' || true)"
