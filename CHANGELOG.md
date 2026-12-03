@@ -1,5 +1,38 @@
 # Changelog
 
+## v7.0.0 — 2026-12-04
+
+### Breaking
+
+- **`code-quality` is report-only (`#55`).** The skill reports numbered findings with
+  suggested fixes, saves the report, and ends. It no longer applies approved fixes, and it
+  runs no lint, type-check, or test commands. To fix findings, tell the agent which numbers
+  to fix after the skill ends. (71c04c3)
+
+### Features
+
+- **`code-quality` saves its report (`#55`)** — to `specs/reviews/CODE-QUALITY-<slug>.md`.
+  A later run on the same branch adds `-2`, `-3`. (71c04c3)
+- **`code-quality` scope handling (`#55`)** — lists deleted and excluded paths separately,
+  asks to narrow a scope of more than 20 files or 3,000 lines, and falls back to the
+  branch diff against the default branch. (71c04c3)
+- **`code-quality` finding tags (`#55`)** — each finding is `safe`, `needs decision`, or
+  `report only`, and all findings share one number sequence. `pin first` marks a finding
+  whose functions need characterisation tests before a fix. (71c04c3)
+
+### Fixes
+
+- `code-quality` performance suggestions keep the same output: duplicates, order, the first
+  match, and clone value types (`#55`, 71c04c3).
+- `code-quality` searches the repository for callers before it reports dead code, unused
+  exports, duplicate helpers, or naming drift (`#55`, 71c04c3).
+
+### Maintenance
+
+- `code-quality` rules have one home each: procedure in `SKILL.md`, rule content in the
+  references (`#55`, 71c04c3).
+- READMEs and `CLAUDE.md` describe the report-only contract (`#55`, 71c04c3).
+
 ## v6.3.0 — 2026-11-28
 
 ### Features
