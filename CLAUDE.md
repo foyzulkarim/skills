@@ -44,6 +44,9 @@ dev-pipeline/
 │   └── search-codebase.sh               ← keyword search for brownfield design
 └── skills/
     ├── archive-issue/SKILL.md
+    ├── code-quality/
+    │   ├── SKILL.md
+    │   └── references/                  ← principles, patterns, smells, performance, tests, layers/
     ├── commit/
     │   ├── SKILL.md
     │   ├── gather.sh
@@ -83,7 +86,7 @@ dev-pipeline/
 
 When adding a new skill:
 1. Create `dev-pipeline/skills/<skill-name>/SKILL.md`
-2. Add any bundled helper scripts in `dev-pipeline/skills/<skill-name>/scripts/`
+2. Add any bundled helper scripts next to `SKILL.md` in `dev-pipeline/skills/<skill-name>/` (for example `commit/gather.sh`)
 3. Update `dev-pipeline/README.md` if the skill is user-facing
 4. The `skills` field in `plugin.json` points to `./skills/` — the directory is auto-scanned, no per-skill registration needed
 5. Test locally: `scripts/sync-skills.sh push <skill-name>`
@@ -151,7 +154,7 @@ When adding a new skill:
 ### Supporting skills (non-phase)
 
 - **start-task** — Starts a branch from a GitHub issue, Jira issue, local spec, or brief. The bundled tracker scripts can write `specs/context/<id>.md` in context-only mode. Local spec paths that contain `..` are rejected.
-- **code-quality** — Reviews design, tests, and performance in working code. Applies behavior-preserving fixes after the developer approves the findings.
+- **code-quality** — Reviews design, tests, and performance in working code. Reports numbered findings with suggested fixes and never edits code. The developer tells the agent which findings to fix after the skill ends.
 - **sync-skills** — Natural-language wrapper over `scripts/sync-skills.sh`. The user names a harness ("copy the skills to oh-my-pi"); the skill resolves it to a skills directory via `scripts/sync-targets.json` and runs the sync. Maps canonical aliases (`agents` — the shared `~/.agents/skills` directory, `claude`, `oh-my-pi`, `opencode`) directly; unknown aliases probe conventional paths, confirm with the user, and offer to persist the mapping. Use only when the user asks to copy/sync/push the skills to another harness — never trigger automatically.
 - **commit** — Standalone one-shot conventional commit. Bundled scripts (`gather.sh`/`commit.sh`) own all git inspection and mutation; the diff is adaptively curated in bash so the LLM drafts the message in a single pass. Zero-confirmation by default; `ask` argument enables draft confirmation and selective staging. Automatically excludes files matching sensitive patterns (`.env`, `secret`, `credential`, `token`, `api-key`, `private-key`, `password`) from staging, and unstages embedded git repositories (a nested `.worktrees/<N>` or stray clone that `git add -A` would commit as a `160000` gitlink) while preserving `.gitmodules`-registered submodules.
 - **session-stats** — Terminal dashboard of the current session. A bundled script (`dashboard.sh`) locates the transcript JSONL via `CLAUDE_CODE_SESSION_ID`, aggregates messages, tokens, cache use, and tool calls with `jq`, and prints cards; the LLM only relays the output verbatim.
@@ -176,6 +179,7 @@ The QA gate (`/plan-qa` → `/execute-qa`) attaches to any scenario whose change
 - `/specs/tasks/TASKS-<N>-<slug>.md` — produced by generate-tasks; sibling of ARCH, shares the `<N>-<slug>` stem
 - `/specs/context/<identifier>.md` — produced by start-task
 - `/specs/reviews/CODE-REVIEW-*.md` — produced by review; pipeline mode saves as `CODE-REVIEW-PIPELINE-<N>-<slug>.md` (derived from the ARCH filename), general mode as `CODE-REVIEW-{PR,BRANCH,STAGED,DIFF}-*.md`
+- `/specs/reviews/CODE-QUALITY-<slug>.md` — produced by code-quality; `<slug>` is the branch name with `/` replaced by `-` (`paths` when there is no branch). A later run on the same branch adds `-2`, `-3`
 - `/specs/qa/QA-<N>-<slug>.md` — produced by plan-qa; the executable QA specification (no-issue fallbacks: `QA-<slug>.md`, `QA-PR-<number>.md`)
 - `/specs/qa/QA-RESULTS-<N>-<slug>.md` — produced by execute-qa; same stem as the plan with a `RESULTS` infix, one appended section per run — results never go into the plan file
 - Existing `REQ-<slug>.md` / `ARCH-<slug>.md` files from before 5.0.0 keep working — both naming shapes are read indefinitely, no migration required. Pre-split ARCH docs with embedded `# Tasks` also keep working (implement's legacy detection falls back to the embedded section; run `/generate-tasks` to migrate)

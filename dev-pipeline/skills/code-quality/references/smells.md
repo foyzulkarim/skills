@@ -1,7 +1,5 @@
 # Code smells
 
-Walk every section for every file in scope. Report only findings you can point to.
-
 ## Structure
 
 - Long function: more than ~30 lines, or more than one responsibility.
@@ -10,11 +8,12 @@ Walk every section for every file in scope. Report only findings you can point t
 - Boolean flag parameter that switches behaviour (`save(user, true)`) — split into two functions.
 - Deep nesting: more than 2 levels of `if`/`for`/`try`.
 - Dead code: unused functions, exports, branches, feature flags that are always on.
+  An unused export, or an export that only tests use, is report only (it is
+  public surface).
 - Magic numbers and strings without a named constant.
 - Feature envy: a function uses another object's data more than its own.
 - Shotgun surgery: one small concept forced edits in many files — a module is missing.
 - Duplicated logic: the same block in two places that will change together.
-  Before writing a helper, search the codebase for an existing one and reuse it.
 
 ## Types
 

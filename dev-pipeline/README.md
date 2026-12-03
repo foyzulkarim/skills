@@ -76,7 +76,7 @@ Comprehensive code review with a triage-first approach. Proposes relevant checks
 
 ### [/code-quality](./skills/code-quality/SKILL.md) (supporting)
 
-Reviews design, tests, and performance in working code. Reports findings first and applies only the behavior-preserving fixes the developer approves.
+Reviews design, tests, and performance in working code. Reports numbered findings with suggested fixes, saves the report to `specs/reviews/CODE-QUALITY-<slug>.md`, and ends. It never edits code. Each finding is tagged `safe`, `needs decision`, or `report only` (the fix changes behavior). `pin first` marks a finding whose functions need characterisation tests before a fix. The developer tells the agent which findings to fix after the skill ends.
 
 ### /plan-qa (QA gate)
 

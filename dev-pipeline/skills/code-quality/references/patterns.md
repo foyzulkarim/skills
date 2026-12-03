@@ -16,7 +16,7 @@ For each suggestion, show a before → after sketch in 3–8 lines.
 | `new ConcreteX()` chosen by a condition, repeated in several callers | Factory function | the same creation logic in 2+ places |
 | Constructor or function with many optional parameters, or several booleans | Options object; Builder only if construction has steps | 5+ parameters, several optional |
 | The same before/after code (logging, timing, retry, auth check) around many functions | Decorator / middleware / higher-order function | 3+ wrapped call sites |
-| Callers use a third-party API shape directly in many places | Adapter | 2+ call sites, or the vendor is likely to change |
+| Callers use a third-party API shape directly in many places | Adapter | 2+ call sites, or a current problem with the vendor shape (two versions in use, a migration in progress) |
 | Many callers repeat the same multi-step sequence against one subsystem | Facade | 3+ call sites repeat the sequence |
 | A publisher imports and calls every consumer when something changes | Observer / event emitter | 2+ consumers that the publisher should not know |
 | Actions must be queued, retried, undone, or logged as data | Command | the need exists in this change, not as a future idea |
@@ -34,5 +34,4 @@ For each suggestion, show a before → after sketch in 3–8 lines.
 - Decorator or middleware chain where order matters but is not documented.
 - Builder for an object with 2–3 fields.
 - Adapter where the caller still references the adapted type.
-- Generic abstraction with one concrete implementation in this change — YAGNI.
 - Pattern named in a class name (`UserServiceFactoryImpl`) with no pattern behaviour.

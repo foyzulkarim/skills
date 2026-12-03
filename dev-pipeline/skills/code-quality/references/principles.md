@@ -1,7 +1,6 @@
 # Design principles
 
-Report a finding only when you can point at a line or a function. Each entry
-gives the signal to look for and the usual remedy.
+Each entry gives the signal to look for and the usual remedy.
 
 ## SOLID
 
@@ -36,6 +35,9 @@ gives the signal to look for and the usual remedy.
 - An interface, factory, generic helper, config option, or parameter with one
   concrete use in this change.
 - A parameter that every caller passes the same value for.
+- Not YAGNI: an interface with one production implementation and a test
+  double (a fake or an in-memory implementation). Search the tests for
+  implementations before you report it.
 - Remedy: inline it; add the abstraction when the second use arrives.
 
 ## Law of Demeter (tell, don't ask)
@@ -66,7 +68,8 @@ gives the signal to look for and the usual remedy.
 - Circular imports between modules.
 - Leaky abstraction: the caller must know internals to use the function correctly.
 - A domain object shaped like a database row or an HTTP response.
-- A new endpoint, table, or module where an existing one could be extended.
+- A new endpoint, table, or module where an existing one could be extended —
+  report only: endpoint and schema design is a project decision.
 
 The per-layer rules are in `layers/*.md`.
 
