@@ -86,7 +86,7 @@ A complete development workflow built on a 5-phase agentic framework, with an op
 | [/generate-tasks](./dev-pipeline/skills/generate-tasks) | 3 | Emit verification-ready task specs as `TASKS-<N>-<slug>.md` (sibling file alongside ARCH), each with a verification mode (tdd, test-after, ui, or checklist). |
 | [/implement](./dev-pipeline/skills/implement) | 4 | Mode-routed implementation from `TASKS-<N>-<slug>.md` (with ARCH for context); tdd, test-after, ui, or checklist per task. Collaborative or autonomous, one commit per task. |
 | [/review](./dev-pipeline/skills/review) | 5 | Triage-first code review — up to 17 checks, pipeline or general mode. |
-| [/code-quality](./dev-pipeline/skills/code-quality) | any | Reports design, test, and performance findings. Applies only approved refactors. |
+| [/code-quality](./dev-pipeline/skills/code-quality) | any | Reports design, test, and performance findings. Never edits code. |
 | [/plan-qa](./dev-pipeline/skills/plan-qa) | parallel | Interview-driven QA planning — pipeline/general/bug entry modes, environment-portable plans, plan-time parallel lanes, falsifiable expectations (`[assert]`/`[judge]`/`[judge-visual]`), guards, and operator handoffs. Runs in parallel with Phase 5. |
 | [/execute-qa](./dev-pipeline/skills/execute-qa) | parallel | Runs a QA spec against the selected test environment. Uses the bundled Playwright daemon and records evidence in `QA-RESULTS-*.md`. |
 | [/start-task](./dev-pipeline/skills/start-task) | pre-1 | Starts a branch from a GitHub issue, Jira issue, local spec, or brief. GitHub and Jira also support context-only intake. |

@@ -34,6 +34,4 @@ For each suggestion, show a before → after sketch in 3–8 lines.
 - Decorator or middleware chain where order matters but is not documented.
 - Builder for an object with 2–3 fields.
 - Adapter where the caller still references the adapted type.
-- Generic abstraction with one concrete implementation in this change — YAGNI.
-  A test double counts as an implementation.
 - Pattern named in a class name (`UserServiceFactoryImpl`) with no pattern behaviour.

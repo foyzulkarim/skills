@@ -1,7 +1,6 @@
 # Design principles
 
-Report a finding only when you can point at a line or a function. Each entry
-gives the signal to look for and the usual remedy.
+Each entry gives the signal to look for and the usual remedy.
 
 ## SOLID
 
@@ -38,8 +37,7 @@ gives the signal to look for and the usual remedy.
 - A parameter that every caller passes the same value for.
 - Not YAGNI: an interface with one production implementation and a test
   double (a fake or an in-memory implementation). Search the tests for
-  implementations before you report it. For services, `layers/services.md`
-  takes precedence.
+  implementations before you report it.
 - Remedy: inline it; add the abstraction when the second use arrives.
 
 ## Law of Demeter (tell, don't ask)

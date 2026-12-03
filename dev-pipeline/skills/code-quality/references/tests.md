@@ -17,4 +17,4 @@ Applies to `*.test.*` and `*.spec.*` files, and to the tests of changed function
 - Snapshot tests for UI output only, never for logic.
 - Do not test the framework or the library. Test your code.
 - A test changed to make it pass, without a change in required behaviour, is a
-  bug. Stop and report it.
+  bug. Report it.
