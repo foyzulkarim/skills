@@ -3,7 +3,7 @@
 - Components render UI. Business logic, calculations, and data transforms go in hooks or plain functions outside the component.
 - No data fetching directly inside a component body. Use the project's data hook or loader pattern.
 - Do not derive state from props with `useEffect` + `setState`. Compute it during render or with `useMemo`.
-- Keep components under 150 lines. Split by UI region when larger.
+- Keep components under 150 lines. Split by UI region when larger. For a component, this limit replaces the function-length prompt in `smells.md`.
 - Props: 7 or fewer. Group related props into an object above that.
 - Do not pass boolean props that switch between two very different renders (`<Card isCompact />` with two unrelated layouts). Make two components.
 - Every `useEffect` has a cleanup when it subscribes, sets a timer, or starts a request.

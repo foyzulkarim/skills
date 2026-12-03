@@ -76,7 +76,7 @@ Comprehensive code review with a triage-first approach. Proposes relevant checks
 
 ### [/code-quality](./skills/code-quality/SKILL.md) (supporting)
 
-Reviews design, tests, and performance in working code. Reports findings first and applies only the behavior-preserving fixes the developer approves.
+Reviews design, tests, and performance in working code. Reports findings first and applies only the behavior-preserving fixes the developer approves. Saves the report to `specs/reviews/CODE-QUALITY-<slug>.md`. A fix that would change behavior is reported only, never applied. Untested functions get characterisation tests before a fix. The bundled `snapshot.sh` backs up each group of edits and restores it when a check fails.
 
 ### /plan-qa (QA gate)
 

@@ -44,6 +44,11 @@ dev-pipeline/
 │   └── search-codebase.sh               ← keyword search for brownfield design
 └── skills/
     ├── archive-issue/SKILL.md
+    ├── code-quality/
+    │   ├── SKILL.md
+    │   ├── snapshot.sh                  ← backup and restore for each group of edits
+    │   ├── references/                  ← principles, patterns, smells, performance, tests, layers/
+    │   └── test/
     ├── commit/
     │   ├── SKILL.md
     │   ├── gather.sh
@@ -83,7 +88,7 @@ dev-pipeline/
 
 When adding a new skill:
 1. Create `dev-pipeline/skills/<skill-name>/SKILL.md`
-2. Add any bundled helper scripts in `dev-pipeline/skills/<skill-name>/scripts/`
+2. Add any bundled helper scripts next to `SKILL.md` in `dev-pipeline/skills/<skill-name>/` (for example `commit/gather.sh`)
 3. Update `dev-pipeline/README.md` if the skill is user-facing
 4. The `skills` field in `plugin.json` points to `./skills/` — the directory is auto-scanned, no per-skill registration needed
 5. Test locally: `scripts/sync-skills.sh push <skill-name>`
@@ -176,6 +181,7 @@ The QA gate (`/plan-qa` → `/execute-qa`) attaches to any scenario whose change
 - `/specs/tasks/TASKS-<N>-<slug>.md` — produced by generate-tasks; sibling of ARCH, shares the `<N>-<slug>` stem
 - `/specs/context/<identifier>.md` — produced by start-task
 - `/specs/reviews/CODE-REVIEW-*.md` — produced by review; pipeline mode saves as `CODE-REVIEW-PIPELINE-<N>-<slug>.md` (derived from the ARCH filename), general mode as `CODE-REVIEW-{PR,BRANCH,STAGED,DIFF}-*.md`
+- `/specs/reviews/CODE-QUALITY-<slug>.md` — produced by code-quality; `<slug>` is the branch name with `/` replaced by `-` (`paths` when there is no branch). A later run on the same branch adds `-2`, `-3`. The final report is appended to the same file
 - `/specs/qa/QA-<N>-<slug>.md` — produced by plan-qa; the executable QA specification (no-issue fallbacks: `QA-<slug>.md`, `QA-PR-<number>.md`)
 - `/specs/qa/QA-RESULTS-<N>-<slug>.md` — produced by execute-qa; same stem as the plan with a `RESULTS` infix, one appended section per run — results never go into the plan file
 - Existing `REQ-<slug>.md` / `ARCH-<slug>.md` files from before 5.0.0 keep working — both naming shapes are read indefinitely, no migration required. Pre-split ARCH docs with embedded `# Tasks` also keep working (implement's legacy detection falls back to the embedded section; run `/generate-tasks` to migrate)
@@ -280,6 +286,7 @@ bash tests/tracker-git.test.sh                                    # commit, work
 node --test dev-pipeline/skills/execute-qa/qa.test.mjs             # QA driver and clip generation
 node --test dev-pipeline/skills/session-audit/test/audit.test.mjs  # session audit artifacts
 bash dev-pipeline/skills/session-stats/test/dashboard.test.sh      # session dashboard
+bash dev-pipeline/skills/code-quality/test/snapshot.test.sh        # code-quality backup and restore
 ```
 
 ## Security considerations
