@@ -135,6 +135,7 @@ security risk, write one line under "Observations" that points to `/review`.
 ```
 ## Code-quality findings — <N> files — <YYYY-MM-DD>
 
+Branch: <branch name | none>
 Scope: <paths | working tree | branch vs origin/<default>> · Deleted: <paths | none> · Excluded: <paths | none>
 Baseline: lint <pass|N errors|not available> · types <pass|N errors|not available> · tests <pass|N failed|no runner>
 Phase D: <ready | blocked — reason>
@@ -191,7 +192,9 @@ How to read the reply:
 - `none` declines all fixes.
 - A plain `all`, or any other reply: ask again with the line above.
 - If the conversation was cleared, read the findings from the newest report
-  for this branch: the file with the highest suffix.
+  for this branch. Two branches can share a file name (`a/b` and `a-b`, or `fix`
+  run 2 and `fix-2`). So use only the files whose `Branch:` line is exactly the
+  current branch name. Of those, take the file with the highest suffix.
 
 ## Phase D — Apply approved fixes
 
@@ -306,7 +309,8 @@ work too.
 ## Phase E — Final report
 
 Append the final report to the report file that Phase C saved — after a
-cleared conversation, the newest one for this branch — and show it.
+cleared conversation, the newest one whose `Branch:` line matches this branch
+(see Phase C) — and show it.
 
 ```
 ## Code-quality run — <N> files — <YYYY-MM-DD>
@@ -354,7 +358,7 @@ Verdict: CLEAN | NEEDS DECISION | BLOCKED | STOPPED — <one sentence>
 
 - Edit any file before the developer approves findings by number — Phases A–C write only the report file
 - Apply fixes on a red baseline, with no test runner, or after the baseline changed the working tree
-- Apply a **report only** finding, or change behaviour: accepted input, output, a default value, a condition, an HTTP response shape or status code, query results, failure behaviour, log or CLI output, a database schema
+- Apply a **report only** finding, or change behaviour: accepted input, output, a default value, the result of a condition (which inputs take which path), an HTTP response shape or status code, query results, failure behaviour, log or CLI output, a database schema
 - Change an exported name, signature, return shape, or error type
 - Apply a `pin first` finding whose pin failed, or a **needs decision** finding with no evidence
 - Delete or weaken an existing test — except the tests of removed code that the approved finding names — or add a new library

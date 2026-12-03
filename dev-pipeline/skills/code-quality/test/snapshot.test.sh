@@ -152,4 +152,57 @@ content_is h2.ts "two"
 [ ! -e made.ts ] || fail "new file was not deleted after a failed restore"
 ok "partial restore continues and reports incomplete"
 
+# 12. One file written in different ways is saved once, and the first copy wins.
+new_project
+mkdir -p a real
+echo "orig" > a/b.ts
+echo "orig r" > real/r.ts
+ln -s real alias
+bash "$SNAP" save "$RUN" 1-x a/b.ts real/r.ts > /dev/null
+echo "edited" > a/b.ts
+echo "edited r" > real/r.ts
+for same in "a//b.ts" "./a/./b.ts" "$PROJ//a/b.ts" "alias/r.ts"; do
+  out="$(bash "$SNAP" save "$RUN" 1-x "$same")"
+  case "$out" in kept*) ;; *) fail "'$same': expected 'kept', got '$out'" ;; esac
+done
+echo "v3" > a/b.ts
+bash "$SNAP" restore "$RUN" 1-x > /dev/null
+content_is a/b.ts "orig"
+content_is real/r.ts "orig r"
+ok "different spellings of one path"
+
+# 13. The group name 'root' is refused with a clear message.
+new_project
+echo "x" > c.ts
+if err="$(bash "$SNAP" save "$RUN" root c.ts 2>&1)"; then fail "save accepted group 'root'"; fi
+case "$err" in *"reserved"*) ;; *) fail "unexpected error text: $err" ;; esac
+ok "group 'root' refused"
+
+# 14. Restore does not write through a parent folder that became a symbolic link.
+new_project
+mkdir -p lib "$WORK/shared"
+echo "lib orig" > lib/x.ts
+echo "shared" > "$WORK/shared/x.ts"
+echo "shared new" > "$WORK/shared/n.ts"
+bash "$SNAP" save "$RUN" 5-restructure lib/x.ts lib/n.ts > /dev/null
+rm -rf lib && ln -s "$WORK/shared" lib
+if err="$(bash "$SNAP" restore "$RUN" 5-restructure 2>&1 > /dev/null)"; then
+  fail "restore through a symbolic link exited 0"
+fi
+case "$err" in *"Not restored"*"Not deleted"*"incomplete"*) ;; *) fail "unexpected error text: $err" ;; esac
+content_is "$WORK/shared/x.ts" "shared"
+content_is "$WORK/shared/n.ts" "shared new"
+ok "restore refuses a symbolic link parent"
+
+# 15. Restore removes the empty folders made for new files, and keeps the rest.
+new_project
+mkdir -p keep
+bash "$SNAP" save "$RUN" 0-pin src/a/one.test.ts src/b/two.test.ts keep/three.test.ts > /dev/null
+mkdir -p src/a src/b && echo "1" > src/a/one.test.ts && echo "2" > src/b/two.test.ts
+echo "3" > keep/three.test.ts
+bash "$SNAP" restore "$RUN" 0-pin > /dev/null
+[ ! -e src ] || fail "empty folder 'src' was not removed"
+[ -d keep ] || fail "folder 'keep' existed before the save and was removed"
+ok "empty new folders removed"
+
 echo "PASS: $PASS checks"
