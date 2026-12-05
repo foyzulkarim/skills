@@ -1,182 +1,109 @@
 # dev-pipeline
 
-A structured 5-phase development pipeline for Claude Code — from requirement engineering through code review, with an optional QA gate that runs independently of review.
-
-## The pipeline
-
-```
-  ┌────────────────────────────────────────────────────────────┐
-  │  Pre: /start-task → issue → branch + context  (opt-in)    │
-  └──────────────────────────┬─────────────────────────────────┘
-                             │
-                             ▼
-  ┌────────────────────────────────────────────────────────────┐
-  │  Phase 1     /plan-requirements                            │
-  │  Output: REQ-*.md                                          │
-  └──────────────────────────┬─────────────────────────────────┘
-                             │
-                             ▼
-  ┌────────────────────────────────────────────────────────────┐
-  │  Phase 2     /plan-architecture                            │
-  │  Output: ARCH-*.md                                         │
-  └──────────────────────────┬─────────────────────────────────┘
-                             │
-                             ▼
-  ┌────────────────────────────────────────────────────────────┐
-  │  Phase 3     /generate-tasks                               │
-  │  Output: TASKS-<N>-<slug>.md                               │
-  └──────────────────────────┬─────────────────────────────────┘
-                             │
-                             ▼
-  ┌────────────────────────────────────────────────────────────┐
-  │  Phase 4     /implement                                    │
-  │  Output: code + verification evidence                      │
-  └──────────────┬─────────────────────────────┬───────────────┘
-                 │                             │
-                 ▼                             ▼
-  ┌───────────────────────────┐  ┌───────────────────────────┐
-  │  Phase 5   /review        │  │  QA gate (when applicable)│
-  │  Output: PR + report      │  │  /plan-qa                 │
-  │                           │  │    ↓                      │
-  │                           │  │  /execute-qa              │
-  │                           │  │  Output: QA-RESULTS-*.md  │
-  └──────────────┬────────────┘  └─────────────┬─────────────┘
-                 └───────────────┬─────────────┘
-                                 ▼
-                               merge
-        (QA gate is skipped when the change has
-         no running surface worth driving)
-
-  ┌────────────────────────────────────────────────────────────┐
-  │  /commit → use at any stage                                │
-  └────────────────────────────────────────────────────────────┘
-```
-
-### /plan-requirements (Phase 1)
-
-Socratic interview that captures **what** and **why** — intent, behaviors, edge cases, failure modes, and acceptance criteria. Produces `/specs/requirements/REQ-<N>-<slug>.md` (or `REQ-<slug>.md` with no linked issue). Owner: the developer. Claude is the interviewer, not the designer.
-
-Skip this phase when the requirements are already clear (typical for new features in an existing system).
-
-### /plan-architecture (Phase 2)
-
-Collaborative system design — high-level structure, tech choices, data models, API contracts, module boundaries, patterns, and a change-footprint walk that names the concrete files in scope. Reads `REQ-*.md` when present. Produces `/specs/architecture/ARCH-<N>-<slug>.md` (or `ARCH-<slug>.md` with no linked issue) — architecture-only; the next phase emits a sibling `TASKS-<N>-<slug>.md` and the ARCH header carries a `> **Tasks:**` row that names it.
-
-### /generate-tasks (Phase 3)
-
-Reads the architecture document (and the linked REQ when present) and emits verification-ready task specifications as a separate `TASKS-<N>-<slug>.md` sibling of ARCH. Each task carries a verification mode — `tdd`, `test-after`, `ui`, or `checklist` — plus a matching verification plan, implementation notes, scope boundaries, and REQ traceability.
-
-### /implement (Phase 4)
-
-Implementation partner that routes each task to the verification discipline it needs: `tdd` (RED-GREEN-REFACTOR), `test-after` (increment, then cover), `ui` (evidence-backed human checklist), or `checklist` (command outcomes). Reads the task spec from `TASKS-*.md` (with `ARCH-*.md` as architecture-only context) and ends every task with a task-scoped conventional commit. Collaborative by default; `/implement T1 auto` runs one task without stepping, `/implement auto` runs the whole plan behind a single approval gate.
-
-### /review (Phase 5)
-
-Comprehensive code review with a triage-first approach. Proposes relevant checks, runs them as parallel agents, and produces a combined report. Up to 17 specialized checks. Two modes: pipeline (verifies implementation against `ARCH-*.md`) and general (PR/branch/staged).
-
-### [/code-quality](./skills/code-quality/SKILL.md) (supporting)
-
-Reviews design, tests, and performance in working code. Reports numbered findings with suggested fixes, saves the report to `specs/reviews/CODE-QUALITY-<slug>.md`, and ends. It never edits code. Each finding is tagged `safe`, `needs decision`, or `report only` (the fix changes behavior). `pin first` marks a finding whose functions need characterisation tests before a fix. The developer tells the agent which findings to fix after the skill ends.
-
-### /plan-qa (QA gate)
-
-Post-implementation QA planning — independent of `/review` (the developer chooses whether to run them sequentially or in parallel, and in what order). Three entry modes: pipeline (from ARCH), general (from a PR/branch diff), and bug (`/plan-qa bug #123` — the repro case asserting the fixed behavior plus regression smoke). Interviews the developer to turn the specs and the diff into an executable QA specification: cases with tagged steps (`[bash]`/`[browser]`), project traps codified as `Guard:`s on the exact steps that need them, a Coverage Map over every changed file, logical identities with credentials from the run's env file, preconditions, plan-time parallelism as lanes (lane 1 pinned for operator handoffs and log correlation), and named operator handoffs for the few actions an agent genuinely cannot do. Every Expected line is falsifiable — `[assert]` (machine-verifiable), `[judge]` with an explicit pass/fail criterion fixed at plan time, or `[judge-visual]` judged from a captured screenshot. Plans are environment-portable: relative URLs only, `[bash local-only]` tags for process-local steps. Produces `/specs/qa/QA-<N>-<slug>.md`. Skip this gate when the change has no running surface worth driving.
-
-
-### /execute-qa (QA gate)
-
-Runs the specification from `/plan-qa` against the selected environment. Use `--env <name>` to load a gitignored `.env.qa.<name>` file. Use `--base <url>` to override the base URL.
-
-P0 verifies that the base URL answers and the required environment values resolve. The executor skips unit and integration suite preconditions. Cases run in order with their tagged drivers and guards. Operator handoffs pause for the developer.
-
-Browser steps use the bundled `qa-browser.mjs` Playwright daemon. Multi-lane plans use one subagent and an isolated browser context per lane. The executor applies each written assertion or judgment criterion and appends the result to `specs/qa/QA-RESULTS-<N>-<slug>.md`.
-
-### /start-task (pre-pipeline)
-
-Starts a branch from a GitHub issue, Jira issue, local spec file, or brief. The GitHub and Jira paths use bundled scripts and write `specs/context/<id>.md`. Use context-only mode to fetch the issue and write its context without a branch change or push.
-
-### /move-to-worktree (supporting)
-
-Companion to `/start-task` for parallel Phase 4 lanes. Parks the current clean, pushed feature branch in its own `.worktrees/<issue#>` and returns the primary checkout to the default branch, so the next parallel lane can start. Operates on git state only — it does not install dependencies or write project configuration; a bundled script owns all mutation.
-
-**Prerequisite:** `.worktrees/` must be gitignored in your repo. The worktree is nested inside the repo root, so an unignored one is staged by any `git add -A` as an embedded `160000` gitlink — silently committing the lane's HEAD onto another branch. The skill hard-stops with the one-line remedy rather than editing `.gitignore` for you.
-
-### /finish-worktree (supporting)
-
-Teardown counterpart to `/move-to-worktree`, run after an issue's PR has squash-merged and its issue has closed. Verifies the merge via `gh` (PR merged, local tip matches the merged head, issue closed, remote branch gone), fast-forwards the default branch, removes the worktree, and deletes the local branch. A bundled script owns all mutation.
-
-### /archive-issue (supporting)
-
-For a GitHub issue, run the skill after the PR merges and the issue closes. It archives the issue's artifacts to the GitHub wiki. The wiki push requires approval.
-
-For a Jira issue, run the skill on the feature branch. It publishes the approved artifacts to Confluence through `twg`. Publication and subsequent cleanup each require approval.
-
-### /release-notes (supporting)
-
-Drafts a changelog entry and suggests the next semantic version. The latest Git tag supplies the default baseline. If the tag and the top changelog version differ, choose the baseline before the skill drafts the entry.
-
-### /sync-skills (supporting)
-
-Natural-language wrapper over `scripts/sync-skills.sh` for distributing this plugin's skills to other agent harnesses. The user names a harness ("copy the skills to oh-my-pi"); the skill resolves the alias to a skills directory via `scripts/sync-targets.json` (mapped: `agents` → shared `~/.agents/skills`, `claude`, `oh-my-pi`, `opencode`) and runs the sync. Unknown aliases probe conventional paths (`~/.<name>/skills`, `~/.config/<name>/skills`), confirm with the user, and offer to persist the mapping. All mutation lives in the script — the skill parses intent, invokes, and relays.
-
-### /session-stats (supporting)
-
-Reports message counts, token usage, cache reads and writes, and tool calls from a Claude Code transcript. Pass a session ID to inspect a different session.
-
-### /setup-cost-tracking (supporting)
-
-Installs per-session cost logging in the Claude Code statusline and Stop hooks. It preserves and backs up existing settings and records the original command for reversal.
-
-### /commit (supporting)
-
-One-shot conventional commit — bundled scripts (`gather.sh`/`commit.sh`) own all git inspection and mutation; the diff is adaptively curated in bash so the LLM drafts the message in a single pass. Zero-confirmation by default; `ask` argument enables draft confirmation and selective staging. Can be used at any stage of the pipeline.
-
-## Pipeline entry points
-
-- **Greenfield** → Phase 1 → 2 → 3 → 4 → 5
-- **New feature in an existing system** → Phase 2 → 3 → 4 → 5 (skip requirements; brief is enough)
-- **Bugfix (needs root-cause analysis)** → Phase 1 (as RCA) → 3 → 4 → 5 (skip architecture)
-- **Trivial bugfix (known cause, doesn't touch the design, under ~half a day)** → Phase 3 → 4 → 5 (skip both requirements and architecture)
-
-The QA gate (`/plan-qa` → `/execute-qa`) attaches to any scenario whose change has a running surface worth driving. Review and QA are independent gates — the developer chooses whether to run them sequentially or in parallel, and in what order.
+Use the five-phase pipeline to define, design, implement, and review software changes. Run optional QA against the running product after implementation.
 
 ## Install
 
+Run `npx skills add foyzulkarim/skills` in the project where you want to use the skills. See the [installation guide](../README.md#install) for skill selection, user-wide installation, and the Claude Code marketplace alternative.
+
+This guide uses short skill names. When you install the marketplace plugin, use the `/dev-pipeline:` prefix.
+
+## Pipeline skills
+
+```text
+1. Requirements → 2. Architecture → 3. Task generation → 4. Implementation
+                                                                |
+                                          +---------------------+-----+
+                                          v                           v
+                                      5. Review                   Optional QA
 ```
-/install-plugin foyzulkarim/skills dev-pipeline
-```
 
-## Output Conventions
+| Phase | Skill | Output |
+|---|---|---|
+| 1 | [`/plan-requirements`](./skills/plan-requirements/SKILL.md) | Requirements, acceptance criteria, and root-cause analysis for a bug |
+| 2 | [`/plan-architecture`](./skills/plan-architecture/SKILL.md) | Design decisions, contracts, change footprint, and a path to the task file |
+| 3 | [`/generate-tasks`](./skills/generate-tasks/SKILL.md) | Task specifications in `specs/tasks/`, with a verification mode and plan for each task |
+| 4 | [`/implement`](./skills/implement/SKILL.md) | Task changes, verification evidence, and task-scoped commits |
+| 5 | [`/review`](./skills/review/SKILL.md) | A local report from up to 17 checks. Pipeline mode checks the linked specifications and task evidence. General mode accepts a PR, branch, staged changes, or a diff file |
 
-- Requirements: `/specs/requirements/REQ-<N>-<slug>.md`, where `<N>` is the linked issue number
-- Architecture (architecture-only, references its tasks via the `> **Tasks:**` header row): `/specs/architecture/ARCH-<N>-<slug>.md`
-- Tasks: `/specs/tasks/TASKS-<N>-<slug>.md` (sibling of ARCH; shares the `<N>-<slug>` stem)
-- Review reports: `/specs/reviews/CODE-REVIEW-*.md` (pipeline mode: `CODE-REVIEW-PIPELINE-<N>-<slug>.md`, derived from the ARCH filename)
-- QA specifications: `/specs/qa/QA-<N>-<slug>.md` (no-issue fallbacks: `QA-<slug>.md`, `QA-PR-<number>.md`)
-- QA results: `/specs/qa/QA-RESULTS-<N>-<slug>.md` (same stem as the plan, one appended section per run)
-- Context files: `/specs/context/<identifier>.md`
-- Branch naming: `{type}/{task-number}/{slug}`
-- Both `REQ-*.md`/`ARCH-*.md` artifacts also carry a `> **Issue:** #N` metadata row in their header, so an artifact's owning issue is recoverable even if the filename alone is ambiguous.
+### Entry points
 
-**What's new in 6.2.0:** new `/session-audit` skill that audits Claude Code session logs
-(`~/.claude/projects`) for token waste and produces a ranked, attributed efficiency report —
-habit / skill_file / config — with full session ids for every claim so findings stay
-verifiable. Reports land at `~/.claude/audit-reports/<YYYY-MM-DDTHHMMSSZ>.md`. No migration
-required.
+| Work | Phases | Input |
+|---|---|---|
+| New system | 1 → 2 → 3 → 4 → 5 | Start with the problem in Phase 1 |
+| Feature with clear requirements | 2 → 3 → 4 → 5 | Give Phase 2 a brief |
+| Bug that needs root-cause analysis | 1 → 3 → 4 → 5 | Run Phase 1 as root-cause analysis. Pass the REQ file to Phase 3 with `from:` |
+| Small, well-understood change | 3 → 4 → 5 | Pass the brief to Phase 3 with `for:` |
 
-**What's new in 6.1.0:** `/plan-qa` and `/execute-qa` now support environment-portable QA plans
-(`--env <name>` loads `.env.qa.<name>`; `--base <url>` overrides), plan-time parallel **lanes**
-with isolated contexts, a **bug-mode** entry point for regression tests, and `[judge-visual]`
-assertions judged from screenshots. `/execute-qa` ships the bundled `qa-browser.mjs` Playwright
-driver so `[browser]` steps run through a persistent headed daemon. No migration is required.
+When Phase 3 starts from a REQ file or a brief, it creates a lightweight ARCH before it writes the tasks. The ARCH and TASKS filenames share the same issue-and-slug suffix and live in separate directories.
 
-**What's new in 6.0.0:** `/plan-qa` and `/execute-qa` ship as an optional QA gate, independent
-of `/review` — the developer decides whether to run them sequentially or in parallel, and in
-what order. `sync-skills` is now plugin-shipped (was repo-local in 5.x). The plugin description
-now mentions the QA gate. No migration is required.
+Implementation uses `tdd` for test-first work, `test-after` for work verified after each increment, `ui` for human confirmation, or `checklist` for command outcomes. Use `/implement T1 auto` for one task without stepping or `/implement auto` for the pending tasks in dependency order. A whole-plan run needs approval. An autonomous UI task needs human confirmation before the skill marks it done in a separate commit.
 
-**Breaking change in 5.0.0:** artifacts written by `plan-requirements` / `plan-architecture` are
-now issue-prefixed (`REQ-<N>-<slug>.md` / `ARCH-<N>-<slug>.md`) when a task branch or linked
-issue is in play. Existing `REQ-<slug>.md` / `ARCH-<slug>.md` files from before this release
-keep working — both naming shapes are read indefinitely, and no migration is required. Work
-with no linked issue (ad-hoc, greenfield) continues to produce the un-prefixed shape.
+Review proposes checks for the developer to confirm. Pipeline review always checks task completion. If a required check repeatedly returns no usable report, the verdict is `INCOMPLETE`.
+
+## Optional QA
+
+Run QA when the change has a running surface to verify. Choose whether to run QA before, alongside, or after review.
+
+| Skill | Purpose |
+|---|---|
+| [`/plan-qa`](./skills/plan-qa/SKILL.md) | Builds a QA plan from pipeline artifacts, a PR or branch diff, or a bug report. The plan records coverage, guards, identities, expected results, lanes, and operator handoffs |
+| [`/execute-qa`](./skills/execute-qa/SKILL.md) | Runs a QA plan against the selected test environment. It runs shell and browser steps and appends verdicts and evidence to a separate results file |
+
+Run `/execute-qa <plan> [--env <name>] [--base <url>]`. The default environment is `local`. Store environment values in the gitignored `.env.qa.<name>` file. The `--base` flag overrides the URL. The executor checks the target and required values before cases begin. It records unit and integration suite preconditions as skipped. Use a test environment with test data.
+
+The executor verifies `[assert]` mechanically. It compares `[judge]` evidence or `[judge-visual]` screenshots against the plan's written criteria. For a multi-lane plan, the main agent runs lane 1 first. The remaining lanes use parallel agents and separate browser contexts.
+
+Browser QA uses the bundled Playwright driver. It records video by default and can create per-case clips from the saved run manifest. See the [browser setup and recording instructions](./skills/execute-qa/SKILL.md#browser-driver).
+
+## Supporting skills
+
+| Skill | Purpose |
+|---|---|
+| [`/start-task`](./skills/start-task/SKILL.md) | Creates or reuses a task branch from a GitHub issue, Jira key, local spec, or brief. It syncs the default branch, pushes the task branch, and writes context. Use `--context-only` for tracker intake on the current branch |
+| [`/move-to-worktree`](./skills/move-to-worktree/SKILL.md) | Moves a clean, pushed numeric-issue branch to `.worktrees/<issue#>` and returns the primary checkout to the default branch |
+| [`/finish-worktree`](./skills/finish-worktree/SKILL.md) | Removes a GitHub issue's worktree and local branch after the PR merges, the issue closes, and the remote branch is deleted |
+| [`/commit`](./skills/commit/SKILL.md) | Creates a local conventional commit. Use `ask` to review the draft and choose which additional files to stage |
+| [`/code-quality`](./skills/code-quality/SKILL.md) | Reviews working code for design, test, and performance problems. It saves numbered findings with suggested fixes and ends with the report |
+| [`/archive-issue`](./skills/archive-issue/SKILL.md) | Publishes GitHub artifacts to the wiki after merge and issue closure. It publishes Jira artifacts to Confluence before merge. Publication and local cleanup need approval |
+| [`/release-notes`](./skills/release-notes/SKILL.md) | Drafts a changelog entry and suggests a semantic version. Choose a baseline when the latest Git tag and changelog version differ |
+| [`/sync-skills`](./skills/sync-skills/SKILL.md) | Uses this repository's checkout script to copy skills to another agent's skills directory. Run it from a checkout of this repository |
+| [`/session-stats`](./skills/session-stats/SKILL.md) | Displays messages, tokens, cache use, and tool calls for the current Claude Code session or a named session ID |
+| [`/session-audit`](./skills/session-audit/SKILL.md) | Audits Claude Code transcripts for estimated token and dollar waste. It ranks changes to habits, skill files, and configuration |
+| [`/setup-cost-tracking`](./skills/setup-cost-tracking/SKILL.md) | Logs the cost that Claude Code reports through its statusline. The optional Stop hook records turn boundaries. Setup preserves existing statusline settings and hooks |
+
+For `/move-to-worktree`, ensure Git ignores `.worktrees/` on the feature and default branches. Use `origin/<branch>` as the task branch's upstream. See the [checkout sync commands](../CLAUDE.md#sync-local-skill-copies) for local skill testing.
+
+## Artifact paths
+
+| Artifact | Path |
+|---|---|
+| Task context | `specs/context/<id>.md` |
+| Requirements | `specs/requirements/REQ-<N>-<slug>.md` |
+| Architecture | `specs/architecture/ARCH-<N>-<slug>.md` |
+| Task specifications and evidence | `specs/tasks/TASKS-<N>-<slug>.md` |
+| Review | `specs/reviews/CODE-REVIEW-*.md` |
+| Code quality | `specs/reviews/CODE-QUALITY-<slug>.md` |
+| QA plan | `specs/qa/QA-<N>-<slug>.md` |
+| QA results | `specs/qa/QA-RESULTS-<N>-<slug>.md` |
+| Session audit | `~/.claude/audit-reports/<YYYY-MM-DDTHHMMSSZ>.md` |
+
+`<N>` is a GitHub issue number or Jira key. An `Issue:` header records `#123` for GitHub or `PROJ-42` for Jira. With no linked issue, omit `<N>-` from the filename. A PR-only QA plan can use `QA-PR-<number>.md`. QA results use the same suffix as their plan. A second code-quality report for the same branch adds `-2`, then `-3`, and so on.
+
+## Tool requirements
+
+| Tool or capability | Used by |
+|---|---|
+| Node.js and npm | Skills CLI installation |
+| Bash and Git | Git workflows, local scripts, and dashboards. The worktree helpers use Git 2.22 or later |
+| `gh` | GitHub intake and archival, PR review, and GitHub worktree cleanup |
+| `acli` and optional `python3` | Jira intake. Python converts Jira rich text to Markdown when available |
+| `twg` | Jira archival to Confluence |
+| `jq` | GitHub intake, session statistics, and checkout sync target aliases |
+| Node.js | QA execution, session audit, and Claude Code cost tracking |
+| Playwright and Chromium in the target project | Browser QA |
+| FFmpeg with `drawtext` and `libx264` | QA clips. macOS `say` provides optional narration |
+| Agent delegation | Review, whole-plan implementation, and multi-lane QA |
+| Claude Code transcripts or settings | Session statistics, session audit, and cost tracking |
+
+See the [changelog](../CHANGELOG.md) for release history.

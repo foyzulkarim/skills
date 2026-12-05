@@ -88,9 +88,6 @@
   point for regression tests, and `[judge-visual]` assertions judged from screenshots.
   `/execute-qa` ships the bundled `qa-browser.mjs` Playwright driver so `[browser]` steps
   run through a persistent headed daemon.
-- **`sync-skills`** (`#38`) — promoted from repo-local to plugin-shipped. The
-  `--to <harness>` alias resolves harness names (oh-my-pi, opencode, …) to skills
-  directories via `scripts/sync-targets.json`; `list-targets` prints the resolved map.
 - **`session-audit`** — token-waste audit for Claude Code session logs. A 4-phase pipeline
   (digest → landscape → hypothesis → attribution) over `~/.claude/projects/**`, with
   intermediates in an ephemeral workdir and the dated report archived to
@@ -143,8 +140,8 @@
 
 - Plugin description now mentions the QA gate; `plugin.json` and `marketplace.json` are
   byte-identical on the field.
-- Pipeline diagram in `CLAUDE.md`, `README.md`, and `dev-pipeline/README.md` updated to show
-  the parallel Phase 5 / QA gate topology; the three copies are kept identical.
+- Updated the pipeline diagram in `CLAUDE.md`, `README.md`, and `dev-pipeline/README.md`
+  to show review and QA as independent gates.
 - `task-completion` review sub-skill switched its regression-guard wording from "passes" to
   "exists and asserts" with a `🛑 static only` marker — consistent with the new
   `requirement-coverage` discipline.

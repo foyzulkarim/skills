@@ -1,90 +1,36 @@
-# AGENTS.md — foyzulkarim/skills
+# AGENTS.md
 
-A Claude Code plugin marketplace with one plugin, `dev-pipeline` (a structured software development pipeline). Full user-facing docs live in `README.md` and per-skill `SKILL.md` files; `CLAUDE.md` is the canonical in-repo reference. This file captures only the non-obvious, hard-earned facts an agent needs to avoid mistakes.
+This repository contains the `dev-pipeline` agent skills and their Claude Code marketplace. Read [`CLAUDE.md`](CLAUDE.md) first for repository conventions. Use each skill's `SKILL.md` and bundled files as the source for its behavior.
 
-## Repo nature
+## Working agreement
 
-- **No build system, test runner, or compiled code.** The repo is pure markdown instructions (`SKILL.md`) plus portable bash helper scripts. No `package.json`, `pyproject.toml`, or `Cargo.toml` exists.
-- **Bash** helpers require only standard utilities: `git`, `jq`, `find`, `grep`, `awk`, `sed`. **Node.js** is needed by two skills: `setup-cost-tracking` (its statusline scripts are JS) and `session-audit` (its `bin/audit.js` is the L0/L1 runner for the audit pipeline).
-- All docs and comments are in English.
+Modify files only when the user explicitly requests an edit. Treat analysis, reports, and approved plans as read-only until the user explicitly authorizes changes.
 
-## Developer commands
+## Verification
 
-There is no build/lint/typecheck. The only verification steps are:
+Run the relevant suite from the repository root. There is no build or package-manager setup.
 
-| Command | Purpose |
+| Command | Coverage |
 |---|---|
-| `bash dev-pipeline/skills/<skill>/<script>.sh` | Run a bundled helper directly, e.g. `plan-architecture/file-tree.sh` |
-| `scripts/sync-skills.sh push <skill>` | Copy a skill into `~/.claude/skills/` for live testing |
+| `bash tests/tracker-git.test.sh` | Commit and worktree guards, architecture search, tracker intake, and archival Git contracts |
+| `node --test dev-pipeline/skills/execute-qa/qa.test.mjs` | QA browser driver and clips |
+| `node --test dev-pipeline/skills/session-audit/test/audit.test.mjs` | Session audit artifacts and cost rules |
+| `bash dev-pipeline/skills/session-stats/test/dashboard.test.sh` | Claude Code session dashboard |
 
-### Local testing workflow (`scripts/sync-skills.sh`)
+Node.js runs browser and shell QA, session audit, and cost tracking. Bash helpers also use standard command-line tools. See the [tool requirements](dev-pipeline/README.md#tool-requirements) for skill-specific dependencies.
 
-Skills are tested by pushing them into `~/.claude/skills/`. Each pushed copy gets a `.synced-from` marker so the script only manages directories it created.
+## Distribution and local development
 
-| Command | Purpose |
-|---|---|
-| `scripts/sync-skills.sh push` | Push all repo skills → `~/.claude/skills/` |
-| `scripts/sync-skills.sh push <skill> …` | Push only named skills |
-| `scripts/sync-skills.sh push --force <skill>` | Overwrite even an unmanaged (unmarked) directory at the target |
-| `scripts/sync-skills.sh pull` | Pull all tracked skills back into the repo |
-| `scripts/sync-skills.sh pull <skill> …` | Pull only named tracked skill(s) |
-| `scripts/sync-skills.sh import <skill> …` | Import a non-tracked skill from `~/.claude/skills/` into the repo |
-| `scripts/sync-skills.sh nuke` | Remove all marker-managed copies from `~/.claude/skills/` |
-| `scripts/sync-skills.sh nuke --force <skill>` | Force-remove a skill even with no marker (danger) |
-| `scripts/sync-skills.sh --target <dir> push ...` | Sync to `<dir>` instead of `~/.claude/skills/` (e.g. another agent's skills dir); must precede the command |
-| `scripts/sync-skills.sh --to <harness> push ...` | Resolve `<harness>` via `scripts/sync-targets.json` (e.g. `oh-my-pi`, `opencode`) and push there; must precede the command. Requires `jq`. |
-| `scripts/sync-skills.sh list-targets` | Print all configured harness aliases and their resolved directories |
+The public [installation guide](README.md#install) starts with `npx skills`. Use the [checkout sync script](CLAUDE.md#sync-local-skill-copies) to test local changes. Inspect the destination before overwriting or removing skill copies.
 
-The `--to <harness>` and `list-targets` paths read `scripts/sync-targets.json`, which maps harness aliases (e.g. `oh-my-pi` → `~/.omp/skills`) to skills dirs; `~` is expanded at resolve time.
+Put each skill under `dev-pipeline/skills/<name>/`. Keep helpers next to its `SKILL.md` and reference them through `{base_directory}`. Use YAML frontmatter with `name`, a one-line `description`, and `model`. `color` is optional. Use the [refactoring guide](docs/skill-refactor-guide.md) for template extraction and verification.
 
-## Pipeline artifacts on `master`
+Add new skills to the [plugin README](dev-pipeline/README.md). The plugin manifest already lists the `./skills/` directory. Update both manifest version fields together for a release. [Version fields](CLAUDE.md#releases-and-commits)
 
-`specs/` files and `CODE-REVIEW-*.md` reports are *expected* to merge to `master` with their feature branch. `/archive-issue <issue#>` retires them to the GitHub wiki after the PR merges and the issue closes, reading them from `master` at that point — so deleting them pre-merge destroys the very content the skill exists to preserve. There is no CI gate enforcing this; archival is a manual step you run once the issue closes.
+## Pipeline details
 
-## Skill authoring conventions
+- Keep GitHub issue artifacts in the PR so `/archive-issue` can read them from the default branch after merge and issue closure. The Jira workflow uses approved artifacts from the feature branch. [Archive skill](dev-pipeline/skills/archive-issue/SKILL.md)
+- Review check files in `review/sub-skills/` are bundled references. The dispatcher supplies each agent the diff command, full changed-file list, stack summary, and applicable paths. Each agent reads `_protocol.md` and its check file. [Review dispatch](dev-pipeline/skills/review/SKILL.md#step-3-dispatch-selected-checks)
+- Run the architecture helper copies inside `dev-pipeline/skills/plan-architecture/`. [Architecture context gathering](dev-pipeline/skills/plan-architecture/SKILL.md#context-gathering)
 
-These conventions differ from generic defaults and are enforced by the marketplace/plugin toolchain:
-
-- Every skill lives at `dev-pipeline/skills/<skill-name>/SKILL.md` plus optional bundled scripts alongside it.
-- **`SKILL.md` must start with YAML frontmatter**: `name`, `description` (one line for the marketplace UI), `model`, and optional `color`. The rest is a markdown body written as imperatives directed at the AI agent ("You are …", "Do …", "You must NOT …").
-- Interactive skills define explicit conversation phases (A, B, C, …) and include a "You Must NOT" constraints section and a "Readiness Checklist"/"Gate" before artifact generation.
-- Bundled scripts are referenced inside `SKILL.md` as `{base_directory}/script.sh` — the runtime injects the skill's directory; never hardcode absolute or repo-root paths.
-- Bash scripts must start with `#!/usr/bin/env bash` and `set -euo pipefail`, and must resolve their own paths via `dirname`/relative paths. Scripts are read-only by default; any mutating script documents its side effects.
-
-### Adding a new skill
-
-1. Create `dev-pipeline/skills/<skill-name>/SKILL.md` (with frontmatter + body).
-2. Add bundled helper scripts in the same directory.
-3. **No `plugin.json` or `marketplace.json` registration is needed** — `plugin.json`'s `skills` field points to `./skills/`, which is auto-scanned.
-4. Update `dev-pipeline/README.md` if user-facing.
-5. Test locally: `scripts/sync-skills.sh push <skill-name>`.
-6. Open a PR. Leave any `specs/` or `CODE-REVIEW-*.md` artifacts in place — they merge with the branch and get archived after the issue closes.
-
-## Review sub-skills are NOT independently invocable
-
-The check files under `dev-pipeline/skills/review/sub-skills/` are plain reference documents (`<check>.md`), **not** invocable skills. The `review` orchestrator dispatches them as parallel sub-agents; each reads the shared `_protocol.md` plus its check file and receives a filtered diff and tech-stack summary. `CLAUDE.md` is passed to every sub-agent when present; in pipeline mode the ARCH + REQ specs are passed too. The protocol defines the findings table and 2-level tracing; check files add domain criteria and severity calibration.
-
-## Versioning — keep two files in sync
-
-The plugin version lives in **two** places that must agree:
-
-1. `dev-pipeline/.claude-plugin/plugin.json` → `version`
-2. `.claude-plugin/marketplace.json` → `plugins[0].version`
-
-Bump both together. Do not restate the current version in this file — read it from
-`plugin.json`. This line previously carried a hardcoded copy and silently drifted a full
-patch release behind, which is exactly the failure the "two places" rule exists to prevent.
-
-## Commit convention
-
-Conventional Commits: `feat:` (new skill/capability), `fix:`, `docs:`, `refactor:`, `chore:` (tooling/config), `test:` (script tests). The `commit` skill's `commit.sh` automatically excludes sensitive files (`.env`, `secret`, `credential`, `token`, `api-key`, `private-key`, `password`) from staging and never `--force`-pushes.
-
-## Working agreement (user-set)
-
-- Never modify files unless the user explicitly commands it. Analysis/report requests end at the report; an auto-approved plan is NOT permission to execute — wait for an explicit "fix", "apply", "do it", etc.
-
-## Useful existing instruction files
-
-- `CLAUDE.md` — the canonical in-repo reference; fuller prose on the pipeline, structure, and conventions. Read this first for high-level context.
-- `README.md` — user-facing marketplace doc with the pipeline diagram, install commands, and the sync workflow reference.
-- `dev-pipeline/skills/<skill>/SKILL.md` — each skill's behavior and conversation flow; the authoritative source for what a skill does.
+Use Conventional Commits. The `commit` skill filters sensitive paths and embedded repositories during staging. [Commit skill](dev-pipeline/skills/commit/SKILL.md)
