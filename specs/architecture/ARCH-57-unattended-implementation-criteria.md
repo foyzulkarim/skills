@@ -5,9 +5,9 @@
 > **Phase:** 2 of 7 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** draft, not approved. The developer made the decisions Q1 to Q47. No skill is changed yet.
+> **Status:** draft, not approved. No skill is changed yet.
 
-This document states the current design only. The earlier text, with its history and its sources, is in git: `git show 20a6978:specs/architecture/ARCH-57-unattended-implementation-criteria.md`.
+This document states the current design only. The earlier text, with its history and its sources, is in git: `git show 20a6978:specs/architecture/ARCH-57-unattended-implementation-criteria.md`. Commit `c44776e` of this file has the decisions Q1 to Q47 with the rejected choices, the risks, the deferred proposals and the plan for the trial.
 
 `docs/criterion-format.md` has the formats and the rules of the criteria, cases, task checks, challenge log, bindings and results. This document does not repeat them.
 
@@ -20,6 +20,8 @@ The work has five interactive phases and two autonomous loops. You control the f
 The rule is: **approve one time, bind one time, replay on each commit.**
 
 `/build-feature` runs the two loops. They contain Phase 6 (`implement`) and Phase 7 (`review`), with `run-task-checks` between them.
+
+Quality has priority over token cost. No step skips a check to save tokens.
 
 ![Overview of the flow](ARCH-57-overview.svg)
 
@@ -105,21 +107,21 @@ The replay also saves time. The gate runs after the tasks and after each review 
 | 1 | Criterion format | You review `docs/criterion-format.md` |
 | 2 | Phases 1–5 produce the linked criteria, tasks and task checks, and the challenge log. Each reader of the new format changes in the same step | The `check-criteria.sh` tests pass |
 | 3 | `run-task-checks` replaces `plan-qa` and `execute-qa`, with bindings, audit and driver corrections | The driver tests pass, old QA plans run, and no active file names an old skill |
-| 4 | `chain.sh`, the state record, the enforcement, and the `/build-feature` controller | The `chain.sh` tests pass, with interruption cases, and the real-run tests of section 14 pass |
-| 5 | Unattended `implement` and `review`, the two loops, #50, #51, report, version 8.0.0 | The two runs of section 14 are complete |
+| 4 | `chain.sh`, the state record, the enforcement, and the `/build-feature` controller | The `chain.sh` tests pass, with interruption cases, and the real-run tests of section 9 pass |
+| 5 | Unattended `implement` and `review`, the two loops, #50, #51, report, version 8.0.0 | The two runs of section 9 are complete |
 
 - Each step has its own session and commits. Each session starts with a short plan that you confirm.
 - Merge `master` at the start of each step.
 - Review the diff of a step before the next step starts.
-- Do a paper run of this design at the start of step 2, with the "T3 breaks T1" case and one operator row. Add each gap that it finds to section 13.
+- Do a paper run of this design at the start of step 2, with the "T3 breaks T1" case and one operator row. Add each gap that it finds to "Open questions" in `specs/context/57.md`.
 
 "Active file" excludes history: `CHANGELOG.md` entries and archived specs keep the old names.
 
 ### Scope of each step session
 
-Each session reads sections 1, 2 and 13. This table gives the other parts.
+Each session reads sections 1 and 2. This table gives the other parts.
 
-| Step | Sections | Other source | Footprint rows (section 8) | Checklist (section 14) |
+| Step | Sections | Other source | Footprint rows (section 8) | Checklist (section 9) |
 | ---- | -------- | ------------ | -------------------------- | ---------------------- |
 | 1 | 4 | `docs/criterion-format.md`, all of it | Step 1 | — |
 | 2 | 4, and "Plan hash" in 5 | `docs/criterion-format.md`, all of it | Step 2 | — |
@@ -127,7 +129,9 @@ Each session reads sections 1, 2 and 13. This table gives the other parts.
 | 4 | 5, 6. In 7: transitions, counters, row results, verdict | — | Step 4 | Step 4 |
 | 5 | 3, 7 | — | Step 5 | Step 5 |
 
-## 3. Scope from #44
+## 3. Scope
+
+### From #44
 
 | #44 item | #57 takes | #44 keeps |
 | -------- | --------- | --------- |
@@ -138,6 +142,15 @@ Each session reads sections 1, 2 and 13. This table gives the other parts.
 | Companion signals | The rule changes: a suggested case enters through `generate-tasks` | The signals |
 
 #57 also fixes #50 (report names collide) and #51 (report write not enforced). Both are part of step 5, before the fix loop.
+
+### Out of scope
+
+- Push, pull request creation and every remote action by `/build-feature`.
+- The #44 items in the "keeps" column of the table above, and #44 C6.
+- Parallel tasks.
+- A hard limit on plan size.
+- `/build-feature` in a harness other than Claude Code.
+- A lessons file that turns each escaped defect into a permanent check. Make it a separate issue after some `/build-feature` runs give real lessons.
 
 ## 4. The plan: phases 1 to 5
 
@@ -187,6 +200,8 @@ The Criteria table is in REQ. With no REQ, it is in ARCH next to "Inferred Requi
 
 **Lightweight ARCH.** On the bugfix and `for:` paths, `generate-tasks` writes the ARCH. That ARCH also has the Criteria table (only when there is no REQ), the architecture criteria and "Verification Access". The cold read then reads that ARCH.
 
+**Old files.** The manual skills still accept a REQ or a TASKS file that has no Criteria table. `/build-feature` refuses it.
+
 `docs/` does not ship with the skills. `docs/criterion-format.md` is the maintainer reference, and each template contains the rules that it needs.
 
 ### Verification Access (Phase 2)
@@ -228,7 +243,7 @@ Before the REQ is final, a separate agent reads only the REQ. It does not see th
 
 `challenge-plan` starts a separate agent that reads REQ, ARCH, TASKS and the task checks. Phases 1 to 4 each look at their own artifact. The plan challenge follows each requirement through all of them, and finds what the approved checks do not prove. A requirement often needs several tasks, such as a form, an API route and their connection, and no single task proves it.
 
-The script already proves that each link exists. The agent does not follow the links again. It judges only if the chain is strong enough. It only finds gaps: it does not look for checks to merge (Q37).
+The script already proves that each link exists. The agent does not follow the links again. It judges only if the chain is strong enough. It only finds gaps: it does not look for checks to merge.
 
 The agent asks the eight questions of `docs/criterion-format.md` ("Challenge log"). Questions 5 to 8 start from the requirement, and ask if its checks prove it together.
 
@@ -252,7 +267,7 @@ The agent writes each answer as one row in the `## Challenge log` of the QA file
 3. Negative rows, boundary cases, and checks that share state with another task.
 4. The other checks. You can read them or accept them as a group.
 
-You accept, change, add or remove checks. The agent then runs `check-criteria.sh` again. A plan with more than 12 tasks gets a warning, with a proposal to divide it into two runs.
+You accept, change, add or remove checks. The agent then runs `check-criteria.sh` again. A plan with more than 12 tasks gets a warning, with a proposal to divide it into two runs. The number 12 is a first value.
 
 At your approval, `challenge-plan` writes the approval date and the plan hash into the QA file. The run cannot start without them. This approval covers the work of Phases 1 to 4, and it is where you control what "done" means.
 
@@ -273,7 +288,7 @@ At your approval, `challenge-plan` writes the approval date and the plan hash in
 
 ## 6. Chain control (steps 4 and 5)
 
-`/build-feature <ARCH>` runs in the main agent. `chain.sh` keeps the state, so a context compaction loses nothing.
+`/build-feature <ARCH>` runs in the main agent. It covers the full branch, also for a bugfix, a refactor or a migration. `chain.sh` keeps the state, so a context compaction loses nothing.
 
 | Command | Effect |
 | ------- | ------ |
@@ -308,7 +323,7 @@ The file is `specs/reviews/RUN-<N>-<slug>.state.json`. Only `chain.sh` writes it
 
 ### Enforcement
 
-In 8.0.0, `/build-feature` runs only in Claude Code (Q39). In another harness it says so and does not start. Phases 1 to 5 and the manual skills work in each harness.
+In 8.0.0, `/build-feature` runs only in Claude Code. In another harness it says so and does not start. Phases 1 to 5 and the manual skills work in each harness.
 
 | Rule | Mechanism in Claude Code | Limit |
 | ---- | ------------------------ | ----- |
@@ -318,7 +333,7 @@ In 8.0.0, `/build-feature` runs only in Claude Code (Q39). In another harness it
 | The rules apply to subagents | Subagents inherit the permission rules of the main conversation. Hooks from settings files also apply in them | — |
 | Location | A project settings file of the first repository | Hooks do not load from another folder |
 
-The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23. No real run has used them (`?`). Step 4 tests each row in a real run (section 14).
+The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23. No real run has used them (`?`). Step 4 tests each row in a real run (section 9).
 
 The preflight shows the settings change, and you approve it. `/build-feature` removes it when the run ends.
 
@@ -327,7 +342,7 @@ The report states three limits: the limit of the push hook, and these two.
 - A script cannot prove that an independent agent did a verification. The report gives the number of subagents that the controller started.
 - Nothing blocks network access. The run uses only the environments in Verification Access.
 
-### A second repository (Q38)
+### A second repository
 
 A requirement can need changes in two repositories, such as a front end and an API. The run then has one plan and two repositories, so the plan challenge reads all tasks of the requirement.
 
@@ -347,7 +362,7 @@ Limits, from the Claude Code documentation on 2026-12-23:
 - Hooks and settings load only from the repository where the session starts. The hooks of the second repository do not run.
 - The `CLAUDE.md` of the second repository does not load by default. Start the session with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`, so that the agents get its rules. Its `AGENTS.md` does not load.
 
-**Test on 2026-12-23.** A subagent read, edited, created and committed files in a disposable second repository, with no prompt. The session was in auto mode, and the repository was not an additional directory. The test does not prove that `add-dir` gives the access in another permission mode (`?`). Step 4 tests the permission mode that the run uses (section 14).
+**Test on 2026-12-23.** A subagent read, edited, created and committed files in a disposable second repository, with no prompt. The session was in auto mode, and the repository was not an additional directory. The test does not prove that `add-dir` gives the access in another permission mode (`?`). Step 4 tests the permission mode that the run uses (section 9).
 
 ### Preflight and approval
 
@@ -485,7 +500,7 @@ These do not count as a round: the implementer's own attempts inside one task, a
 | `UNKNOWN`, plan | The check cannot run as written, or no binding passes its audit | Stop, verdict `INCOMPLETE`. Use the amendment path of section 5 |
 | `PENDING-OPERATOR` | The step needs you | Continue. See below |
 
-**Operator rows (Q25).**
+**Operator rows.**
 
 1. An `[operator]` step is the last step of its check. The steps before it run. Each `Expected` line that needs the step is `PENDING-OPERATOR`.
 2. A task passes station A, and the gate passes, when each row that the agent can run is `PASS`.
@@ -551,7 +566,7 @@ An idea for a new check goes into the report as a suggestion. It does not change
 
 **With no specs (PR, branch, bug),** there is no approved list and no task. The skill writes a QA plan in the current format with you, and you approve it. That plan is both the check and the binding. An old QA plan runs the same way, and its `PARTIAL` and `SKIPPED` results map to `UNKNOWN`. The old commands stay until old plans pass the step 3 tests.
 
-Section 14 has the step 3 checklist for the behavior of the old skills, and the driver corrections.
+Section 9 has the step 3 checklist for the behavior of the old skills, and the driver corrections.
 
 ### review
 
@@ -566,7 +581,7 @@ A new `auto` argument skips the triage question. It runs each review check, exce
 | Low or Manual ≥ 1 | `PASS WITH FINDINGS` | Report. Manual findings are in the part that needs you |
 | Else | `PASS` | Report |
 
-The run table of this section has the same order: `FAIL` comes before `INCOMPLETE` (Q40). A required check that returned no usable report runs again in the next review.
+The run table of this section has the same order: `FAIL` comes before `INCOMPLETE`. A required check that returned no usable report runs again in the next review.
 
 **Report files (#50, #51).** Each review report name gets a timestamp, so a second round does not overwrite the first. `review/save-report.sh` writes the report and prints its path. The script builds the name itself, so it does not wait for #48. `chain.sh check` detects a missing report. It cannot force the write.
 
@@ -582,7 +597,7 @@ The report has the items that need you first, in this order:
 4. Open findings and Manual findings.
 5. Each changed test, fixture and binding, and each accepted risk from the challenge log.
 6. Judged rows, with the paths to screenshots and clips.
-7. The number of rounds, gate runs and subagents, and the three limits of section 6.
+7. The number of rounds, gate runs and subagents, the time of each gate run, the number of bindings that the audit rejected or that were made again, and the three limits of section 6.
 
 ## 8. Change Footprint
 
@@ -631,122 +646,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | Each file that says "Phase N of 5" | Seven phases: 1–5 interactive, 6 implement, 7 review | 5 |
 | Plugin and marketplace manifests, `CHANGELOG.md` | 8.0.0 | 5 |
 
-## 9. Decisions
-
-This table has one purpose: it stops a new proposal of a choice that was already rejected. The sections in brackets have the full rule.
-
-| # | Decision | Rejected choice |
-| --- | -------- | --------------- |
-| Q1 | `run-task-checks` is built before unattended `implement` (section 2) | The order in issue #57: `ui` tasks would have no judge between the steps |
-| Q2 | A blocked task stops the run, with a report (section 7) | Stash its edits and continue: git state is more complex |
-| Q3 | The loops fix failed checks and blocking findings (section 7) | Only Critical and High: more manual work |
-| Q4 | `chain.sh` keeps the state, and the harness enforces the rules (section 6) | Prose only. A driver that starts `claude -p` |
-| Q5 | `run-task-checks` keeps QA with no specs (section 7) | Drop it: users lose a feature |
-| Q6 | Each `assert` binding has a negative control (Q23) | No check: a weak test then passes |
-| Q7 | Version 8.0.0, without #44 C6 | Include C6 |
-| Q8 | The command is `/build-feature`, for each type of work | `/deliver`: it does not push or release. `/build`: it can mean "compile". `/build-tasks`: too similar to `implement`. `ship`: a built-in skill has that name |
-| Q9 | One branch and one pull request | A child issue and pull request for each step: too much overhead |
-| Q10 | The skill name is `run-task-checks` | `verify`: Claude Code has a bundled skill with that name. `verify-criteria`: the skill verifies the work, not the criteria |
-| Q11 | Input data has its own `Input:` line | Inside `GIVEN`: a script cannot check it, and checklists have no `GIVEN` |
-| Q12 | A cold read before Phase 2 (section 4) | Only the plan challenge: it finds an unclear requirement too late |
-| Q13 | The task checks are approved before `implement` (section 4) | The checking agent writes them after the code: the agent then sets its own exam |
-| Q14 | `run-task-checks` runs before `review` (section 7) | After `review`: review time is lost on work that fails its criteria |
-| Q15 | Task checks are Phase 4, with their own file (section 4) | A part of the task spec: its purpose is then not visible |
-| Q16 | Phase 4 has its own skill, `generate-task-checks` | `generate-tasks` runs both phases: one skill then has too many instructions and writes too many files |
-| Q17 | Each task has 1 or more checks. No exception | Only tasks with visible behavior: the other tasks then have no judge |
-| Q18 | Loop 1 proves each task. Loop 2 reviews the pull request (section 1) | One verification after all tasks: later tasks then build on a mistake |
-| Q19 | Quality has priority over token cost | Skip checks to save tokens: a late fix costs more than an early check |
-| Q20 | One gate before the review, also after a review fix (section 7) | The review fix repairs the broken task: two skills then repair tasks in different ways |
-| Q21 | The first verifier writes the bindings one time. A fresh agent audits them, and the gate replays them (section 7) | Each verifier binds again: stations A and B can then prove different things, and a weak binding has no reader |
-| Q22 | A candidate commit, and each result names its commit (sections 6, 7) | Commit after the checks pass, and verify the dirty tree: a result then has no fixed code, and a resume cannot trust it |
-| Q23 | The negative control shows that an `assert` binding can fail (`docs/criterion-format.md`) | Mutate each tested behavior: not defined for config, docs and judged rows |
-| Q24 | The gate also runs the build, the suite and the regression guards (section 7) | Only the named checks: a review fix can then break behavior that no check names |
-| Q25 | Operator rows wait until the end, with the verdict `INCOMPLETE` (section 7) | Stop at the first operator step, or stop before the review: you then come back two times |
-| Q26 | Deny rules, a push hook and a Stop hook in Claude Code (section 6) | Prose only: an agent can skip subagents and commits. A deny rule for the push: it does not match each form of the command. A driver that starts `claude -p`: too much work for now |
-| Q27 | A risk-first walkthrough, and a warning above 12 tasks. The number 12 is a first value (section 4) | No limit and one long list: approval fatigue. A hard limit: it conflicts with Q9 |
-| Q28 | Architecture criteria use the IDs `AC1`, `AC2` | `A1`: the shipped ARCH template uses `A1` for decisions. Rename the decisions: old ARCH files then change meaning |
-| Q29 | The failed task owns the repair, and the repair can change the file that caused the failure (section 7) | Only the files of the failed task: "T3 breaks T1" then has no legal repair |
-| Q30 | An open blocking finding is never `PASS` in the autonomous run (section 7) | The manual rule, `PASS WITH FINDINGS` for Medium: it conflicts with Q3 |
-| Q31 | The controller and `chain.sh` are built before unattended `implement` and `review` (section 2) | `implement` first: it then hands over to a controller that does not exist |
-| Q32 | The plan challenge has its own skill, `challenge-plan` (section 4) | A part of `generate-task-checks`: one skill then works task by task and also requirement by requirement. `approve-plan`: it hides the challenge. `trace-requirements`: a second term for the plan challenge |
-| Q33 | `challenge-plan` owns all of Phase 5: the challenge, the log, the walkthrough, the approval and the plan hash (section 4) | The challenge only: two visits to Phase 4, and a skip needs a new rule |
-| Q34 | The plan challenge is Phase 5. `implement` is Phase 6, and `review` is Phase 7 | A gate with no number: it can look optional |
-| Q35 | Eight questions. Questions 5 to 8 start from the requirement. Question 1 examines the code before a bugfix | Only questions 1 to 4: none asks if the checks of one requirement are sufficient together. A ninth question for a bugfix: more rows |
-| Q36 | A requirement with no row in the challenge log stops the approval | A row for each check also: a much longer log. No rule: an empty log passes |
-| Q37 | The plan challenge only finds gaps. A check belongs to one task | Look for checks to merge: a second goal that works against the first one. A check for several tasks: a failure then has no owner |
-| Q38 | One plan and one run for two repositories, with `add-dir` (section 6) | One run for each repository: the tasks are then in two plans, and the plan challenge cannot follow a requirement. Out of scope: such work cannot use `/build-feature` |
-| Q39 | In 8.0.0, `/build-feature` runs only in Claude Code (section 6) | The same rules as prose in other harnesses: a run there can skip a step. Check three more harnesses now: more work, and the result can be "not supported" |
-| Q40 | `FAIL` comes before `INCOMPLETE` in the review `auto` table and in the run table (section 7) | `INCOMPLETE` first in the review table: a known blocking finding then waits for a missing report |
-| Q41 | `build-feature/` has its own copy of `check-criteria.sh`, and `chain.sh approve` runs it (sections 6, 8) | Check only the plan hash: a plan that no script checked can then start |
-| Q42 | A binding is frozen after its audit (sections 1, 5) | Frozen at the first `PASS` of the task: a verifier can then write a new binding during a repair |
-| Q43 | A repair with no task number has no repair round counter. The gate failure counter limits it (section 7) | — |
-| Q44 | After a new binding at the gate, the gate runs that row again and continues (section 7) | — |
-| Q45 | A frozen file that an agent changed stops the run with `FAIL` (sections 5, 7) | `INCOMPLETE`: a broken rule then looks like work that is not complete |
-| Q46 | A decision that changes product behavior sets the task to `blocked`, so the verdict is `FAIL` (section 7) | `INCOMPLETE`: it needs a new task status for the same stop |
-| Q47 | The negative control of a row runs at its first `PASS`. A control that does not fail rejects the binding (section 7) | Run it with the first run: a failed first run has no baseline pass |
-
-## 10. Risks
-
-| Area | Risk | Why | Mitigation |
-| ---- | ---- | --- | ---------- |
-| Users of `/plan-qa`, `/execute-qa` | H | The commands are removed | Major version, changelog. Old QA plans run in `run-task-checks`, proven by tests in step 3 |
-| Old REQ and TASKS files | M | They have no Criteria table | Manual skills still accept them. `/build-feature` refuses them |
-| Unattended commits | M | No person sees each one | A candidate, repair and record commit for each task. No push |
-| A weak binding | M | The verifier selects the assertion after the code exists | Binding rules, audit, negative control. The report lists each new binding |
-| An approved criterion that is wrong | M | Each station then proves the wrong thing | Cold read, challenge log, risk-first walkthrough. No design removes this risk |
-| Cost and time of a run | M | A verifier, an audit and judges for each task, and two loops | Accepted (Q19). The gate is a replay. The report gives the numbers |
-| The harness settings change | M | `/build-feature` writes deny rules and hooks | You approve it in the preflight. The run removes it at the end |
-| A second repository | M | Its hooks and settings do not load. Subagent access is tested only in auto mode | One plan and one state record. A commit for each repository in each result. Step 4 tests the permission mode of the run |
-| One large pull request | M | Late review finds errors late | Review each step before the next |
-| Long-lived branch | L | `master` moves during the work | Merge `master` at the start of each step |
-
-## 11. Out of scope
-
-- Push, pull request creation and every remote action by `/build-feature`.
-- The #44 items in the "keeps" column of section 3.
-- Parallel tasks.
-- A hard limit on plan size.
-- `/build-feature` in a harness other than Claude Code (Q39).
-- A lessons file that turns each escaped defect into a permanent check. Make it a separate issue after some `/build-feature` runs give real lessons.
-
-These proposals are deferred. Section 12 examines them again after the trial.
-
-| Proposal | Reason |
-| -------- | ------ |
-| A driver that starts the agents (`claude -p`) | Q26 first. Examine it if a run still skips steps |
-| Trusted execution events from the harness | No portable mechanism |
-| No network access during the run | Tests and local apps need the network |
-| Calibration of judges, and an agreement measurement | It needs data from real runs |
-| A negative control for judged rows | The `Fail if` example is the first step |
-| A turn limit and a spend limit for each subagent | Not verified for each harness. The report gives the numbers first |
-
-## 12. Review after the trial
-
-This design is a working version. Use `/build-feature` on real work for about two weeks. Then read the run reports and tune this design. Record these numbers from the reports:
-
-| Measure | Question that it answers |
-| ------- | ------------------------ |
-| Gate runs for each run, and the time of each | Is the replay fast enough? |
-| Bindings that the audit rejected, and bindings that were made again | Are the binding rules too strict or too weak? |
-| `UNKNOWN` rows, by kind | Is Verification Access complete? Are the checks runnable as written? |
-| Operator rows for each run | Can Phase 2 replace more of them? |
-| Defects that you found after a `PASS` | Which layer let it through: criterion, check, binding or judge? |
-| Correct code that got a `FAIL` | Which rule is too strict? |
-| Minutes that you used in the walkthrough and on the report | Is the bottleneck smaller? |
-| Stops by a limit | Are 2 rounds and 12 tasks the correct values? |
-
-Then decide on the deferred proposals in section 11.
-
-## 13. Open points
-
-No design decision is open.
-
-Step 4 tests two points in a real run. Each has a `?` in section 6, and section 14 has the tests.
-
-- The enforcement settings.
-- `add-dir` in a permission mode other than auto mode.
-
-## 14. Checklists for the steps
+## 9. Checklists for the steps
 
 ### Step 3: behavior of `plan-qa` and `execute-qa`
 
