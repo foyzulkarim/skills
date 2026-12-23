@@ -107,14 +107,14 @@ In a table cell, write `\|` for a `|` in a command, and `<br>` between two steps
 - **Operator:** `none`, or the step numbers of the `[operator]` steps (`step 3`).
 - **Steps:** one action in each line, with the tag `[bash]`, `[browser]` or `[operator]`.
   - A `[bash]` step runs in Bash, with the run environment as variables. Use a quoted variable such as `"$QA_USER_MEMBER"` for a credential. A step that can run only where the process is local (a log file, a direct database read, a seed script) has the tag `[bash local-only]`, and a `Guard:` with a remote command when one exists.
-  - A `[browser]` step is one `qa-browser.mjs` command line, without the `node scripts/qa-browser.mjs` prefix, and with a relative URL (`goto /settings`, never `goto http://localhost:3000/settings`). An absolute URL is a plan error, unless the case tests a surface of another company on purpose: say why. The commands are: `goto`, `wait-for`, `click`, `fill`, `type`, `press`, `key`, `assert-visible`, `assert-aria`, `assert-url`, `expect-text`, `get-attr`, `count`, `expect-request`, `console-errors`, `network`, `route`, `viewport`, `screenshot`, `new-context`, `save-state`, `mouse-down`, `mouse-move`, `mouse-up`, `drag`, and `eval` (the last choice). `case` and `status` are not plan steps: the run adds them. `{base_directory}/browser-driver.md` has the table of commands.
+  - A `[browser]` step is one `qa-browser.mjs` command line, without the `node scripts/qa-browser.mjs` prefix, and with a relative URL (`goto /settings`, never `goto http://localhost:3000/settings`). An absolute URL is a plan error, unless the case tests a surface of another company on purpose: say why. The commands are: `goto`, `wait-for`, `click`, `fill`, `type`, `press`, `key`, `assert-visible`, `assert-aria`, `assert-url`, `expect-text`, `get-text`, `get-attr`, `count`, `expect-request`, `console-errors`, `network`, `route`, `viewport`, `screenshot`, `new-context`, `save-state`, `mouse-down`, `mouse-move`, `mouse-up`, `drag`, and `eval` (the last choice). `case` and `status` are not plan steps: the run adds them. `{base_directory}/browser-driver.md` has the table of commands.
   - An `[operator]` step is `[operator] <exact instruction>`: one human action, in the words that the run prints. It can be any step of a case, and the steps after it run after the developer replies. An operator action that must happen before the run is a precondition (`P1`, `P2`, …), not a step.
   - Never write the name of an MCP tool in a step or a helper. If a step needs something that the driver cannot do, write the gap down and ask the developer.
   - Write the exact text, path or URL that the product must show. The driver matches exactly, and a target must match one element. Add `--contains` for a part. For a part of a text target, use `css=:has-text("…")`.
 - **Expected:** one result in each line. Each line can fail, and each has its tier:
   - `[assert]`: a command can decide it. Visible text, an `aria-*` value, an HTTP status, a JSON value, a console error, a network request, a row count. **The default.**
-  - `[judge]`: a quality of text or behavior: `[judge] <property> — pass if <rule>, fail if <example>`. The rule is fixed here. A `[judge]` line with no written rule is not ready. "Looks right" is not a rule.
-  - `[judge-visual]`: a result that is visible only in the rendered page: `[judge-visual] <property> — pass if <rule>`. The step before it sets the viewport and takes the screenshot (`screenshot "$QA_EVIDENCE/screens/<case>.png"`). If a design reference exists, name its file. "Matches the design" is not a rule.
+  - `[judge]`: a quality of text or behavior: `[judge] <property> — pass if <rule>, fail if <example>`. The rule is fixed here. A `[judge]` line with no written rule is not ready. "Looks right" is not a rule. A step of the case reads the text or the output that the rule is about, such as `get-text`.
+  - `[judge-visual]`: a result that is visible only in the rendered page: `[judge-visual] <property> — pass if <rule>`. The steps before it set the viewport (`viewport 1280 720`) and take the screenshot (`screenshot "$QA_EVIDENCE/screens/<case>.png"`). If a design reference exists, name its file. "Matches the design" is not a rule.
 
 One example of the form (a settings switch):
 
@@ -155,26 +155,27 @@ After you write the plan, ask the developer if you run it now. A run in a new se
 Run the plan with the sections "Environment", "Run" and "Results" of `SKILL.md`, with these differences:
 
 1. **Read the full plan first:** scope, shell setup, preconditions, identities, each case, each `Guard:`.
-2. **Run each precondition in order, and stop if one fails.** A precondition that runs the unit or integration suite (`npm test`, `pytest`, …) does not run: write "covered by CI" in the run notes.
-3. **Run the cases in plan order,** in one lane. A `[bash local-only]` step against a remote base makes its case `UNKNOWN`, environment, unless its `Guard:` names a remote command.
-4. **The developer is present.** At an `[operator]` step, print the instruction and wait, as in the Operator mode. A plan with the instruction in the `Operator` column and no `[operator]` step: print that text after the last step of the case.
-5. **Tiers.** Verify an `[assert]` line with the driver of its step: the result is binary. A `[judge]` or `[judge-visual]` line goes to a judge with its written rule and the evidence. A line with no written rule is a plan error: the case is `UNKNOWN`, plan, with a finding.
-6. **Never change a case during a run.** A step that cannot run as written makes its case `UNKNOWN`, plan, with a finding that has the step, the output, and "plan error or product regression". A case that the developer decides to skip is `UNKNOWN`, with the reason.
-7. **A plan section with prose and no case table** (Migration / Deploy Risk, Regression Smoke): do not run the prose. Write one row for the section, `UNKNOWN`, plan, and one finding.
-8. **Record each case when it completes,** with its evidence. Each finding has a severity and a `file:line`.
+2. **The app.** A QA plan has no Start command and no `## Run setup` section. Ask the developer to start the app, or to give you the command. If a step reads a log of the app, ask where the app writes it. The commit under test is the result of `git rev-parse HEAD`. Run `git status --porcelain --untracked-files=no`, and write each changed file in the run notes. Ask the developer to confirm that the app at the base URL runs that commit, and write the answer in the run notes. This replaces item 3 of the environment check.
+3. **Run each precondition of the plan's Preconditions section in order,** through the `exec` wrapper, with the Shell Setup lines first. Stop if one fails. A precondition that runs the unit or integration suite (`npm test`, `pytest`, …) does not run: write "covered by CI" in the run notes.
+4. **Run the cases in plan order,** in one lane. A `[bash local-only]` step against a remote base makes its case `UNKNOWN`, environment, unless its `Guard:` names a remote command.
+5. **The developer is present.** At an `[operator]` step, print the instruction and wait, as in the Operator mode. The browser window is visible, so the developer can act in it. A plan with the instruction in the `Operator` column and no `[operator]` step: print that text after the last step of the case.
+6. **Tiers.** Verify an `[assert]` line with the driver of its step: the result is binary. A `[judge]` or `[judge-visual]` line goes to a judge with its written rule and the evidence. Use the first two paragraphs of the judge prompt of `SKILL.md`: the pass rule is the full line of the plan, and a line with a text as evidence has no screenshot sentence. The judge of a QA plan does not write the file. It returns what it saw and its verdict, and you write them in the Evidence cell. Give the case its status when each of its lines has a result. If no step of the case collects that evidence, add a command that only reads, such as `get-text` or `screenshot`, and name it in the run notes: this is not a change of the case. A `[judge-visual]` line with no viewport step uses the viewport of the screenshot answer. A line with no written rule is a plan error: the case is `UNKNOWN`, plan, with a finding.
+7. **Never change a case during a run.** To do what a `Guard:` says is not a change. A step that cannot run as written makes its case `UNKNOWN`, plan, with a finding that has the step, the output, and "plan error or product regression". A case that the developer decides to skip is `UNKNOWN`, with the reason.
+8. **A Migration / Deploy Risk or Regression Smoke section with prose and no case table:** do not run the prose. Write one row for the section, `UNKNOWN`, plan, and one finding. A section that says only "None" has nothing to run, and gets no row.
+9. **Record each case when it completes,** with its evidence and its findings.
 
-### An older plan
+### Check the plan against the driver
 
-Older `QA-NN` case IDs still work. Before the first run of an older plan, compare its browser steps with this table. Use the original expected result to select each change.
+Do this before each run of a plan, also when the plan has earlier runs: the driver can be newer than the plan. Older `QA-NN` case IDs still work. Compare the browser steps of the plan with this table. Use the original expected result to select each change.
 
 | Earlier behavior | Change in the plan |
 |---|---|
-| `expect-text`, `assert-url` and `expect-request` matched a part by default | Add `--contains` when the plan expects a part. If not, write the whole text, path or URL |
+| `expect-text`, `assert-url` and `expect-request` matched a part by default | Add `--contains` when the plan expects a part. If not, write the whole text, path or URL. A path starts with `/`: `assert-url profile` becomes `assert-url /profile` |
 | `text=` could match a part of the text | Write the complete text, or use `css=:has-text("Save")` for a part |
 | An action selected the first of several elements | Use a selector for one element. Add ` >> nth=0` only if the first one is the intended element |
 | A request assertion could match a request of an earlier step or case | Move the action that makes the request into the case with its assertion, in the same context |
 
-Show each proposed change, and get the developer's approval. Apply the approved changes before the run. If the intended result is not clear, ask. Do not run a plan that still needs a change.
+Show each proposed change, and get the developer's approval. Write the approved changes into the plan file before the run, and name them in the run notes. If the intended result is not clear, ask. Do not run a plan that still needs a change.
 
 ## You Must NOT
 

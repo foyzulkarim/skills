@@ -261,11 +261,11 @@ A binding is the exact method that proves one row. `run-task-checks` writes it t
 | C3.1 / R1.1 | `[bash] …` or `[browser] …`        | [what the output must be]    | [the change, and the result that must fail] |
 ```
 
-The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag, driver commands with relative URLs, and env names for secrets.
+The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag, driver commands with relative URLs, and env names for secrets. The rows of one check are one sequence: the steps have one numbering through the check.
 
 The `Audit` field is `pending` until the audit agent writes `PASS, YYYY-MM-DD` or `REJECTED, YYYY-MM-DD — <reason>`. A result row counts only when its binding has `Audit: PASS`.
 
-The file starts with one `## Run setup` section: the Start command, the shell setup, the preconditions and the identities. They come from "Verification Access" in ARCH. The audit agent reads this section with each binding.
+The file starts with one `## Run setup` section: the Start command, the shell setup, the preconditions, the identities and the setup states. They come from "Verification Access" in ARCH and from the `## Setup` table of the QA file. The audit agent reads this section with each binding.
 
 ### Rules
 
