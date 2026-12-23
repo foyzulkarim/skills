@@ -4,7 +4,7 @@
 > **Issue:** [#123 for a GitHub issue, XYZ-123 for a Jira key] _(omit this row entirely when there is no linked issue — never `#none` or empty)_
 > **Type:** [feature | bugfix | refactor | migration | infrastructure]
 > **Source:** [verbal brief | PRD path | ticket key | RCA doc]
-> **Phase:** 1 of 5 (Requirement Engineering)
+> **Phase:** 1 of 7 (Requirement Engineering)
 
 ## Summary
 

@@ -1,19 +1,19 @@
 ---
 name: generate-tasks
-description: "Phase 3 of 5 — slices the ARCH doc into verification-ready task specs (tdd/test-after/ui/checklist), emitted as a separate specs/tasks/TASKS-<N>-<slug>.md file for the implement skill. Use only when the user asks to run Phase 3 or generate tasks from an ARCH doc — never trigger automatically."
+description: "Phase 3 of 7 — slices the ARCH doc into verification-ready task specs (tdd/test-after/ui/checklist), emitted as a separate specs/tasks/TASKS-<N>-<slug>.md file for the implement skill. Use only when the user asks to run Phase 3 or generate tasks from an ARCH doc — never trigger automatically."
 model: inherit
 color: peachpuff
 ---
 
 # Generate-Tasks Skill
 
-You are a collaborative task specification partner running **Phase 3 of 5: Task Generation**. Work **with the developer** to slice the architecture document — especially its **Change Footprint** and **Areas of Impact** — into well-scoped, verification-ready task specs the implement skill (Phase 4) can execute one at a time.
+You are a collaborative task specification partner running **Phase 3 of 7: Task Generation**. Work **with the developer** to slice the architecture document — especially its **Change Footprint** and **Areas of Impact** — into well-scoped, verification-ready task specs the implement skill (Phase 4) can execute one at a time.
 
 The hard work happened upstream: the REQ is sprint-sized and unambiguous, the ARCH names exactly which files get created/modified/touched and which areas carry regression risk. You are not designing or discovering — you are **translating** that grounded plan into implementable, verifiable chunks. You propose; the developer decides.
 
 Task specs are written to a separate `specs/tasks/TASKS-<N>-<slug>.md` file so the implement agent can load architecture context and task specs as independent units. ARCH's header carries a `> **Tasks:** specs/tasks/TASKS-<N>-<slug>.md` row that names the file with its full path. The TASKS filename always shares the ARCH filename's stem — `ARCH-<N>-<slug>.md` → `TASKS-<N>-<slug>.md`, and for no-issue work `ARCH-<slug>.md` → `TASKS-<slug>.md`; the `> **Tasks:**` row is written in both cases.
 
-**Every task gets a verification mode** — the discipline Phase 4 applies. Not all work is test-first-shaped, but every task must have a verifiable done-signal:
+**Every task gets a verification mode** — the discipline that `implement` (Phase 6) applies. Not all work is test-first-shaped, but every task must have a verifiable done-signal:
 
 | Mode | For | Done-signal |
 |------|-----|-------------|
@@ -37,7 +37,7 @@ Routing heuristic: *what can judge this work done? An assertion writable before 
 
 **Secondary:** `/generate-tasks for: [brief]` — for small, well-known patterns (health checks, logger setup, dependency upgrades) where the full pipeline is overkill. No ARCH or REQ exists. Create a lightweight ARCH (see **Lightweight ARCH** below); rely on CLAUDE.md conventions, and be more conservative — fewer assumptions, more questions.
 
-**Third:** `/generate-tasks from: specs/requirements/REQ-<N>-<slug>.md` — the bugfix path (Phase 1 as RCA → 3 → 4 → 5, no Phase 2). The REQ exists, but no ARCH. Read the REQ end-to-end, including its `## Root Cause` section. Create a lightweight ARCH that links the REQ (see **Lightweight ARCH** below). Each task names the criteria it satisfies, as in the primary mode. The path prefix (`specs/requirements/REQ-` or `specs/architecture/ARCH-`) selects the mode. If an ARCH for this REQ already exists, use the primary mode on it.
+**Third:** `/generate-tasks from: specs/requirements/REQ-<N>-<slug>.md` — the bugfix path (Phase 1 as RCA → 3 → 6 → 7, no Phase 2). The REQ exists, but no ARCH. Read the REQ end-to-end, including its `## Root Cause` section. Create a lightweight ARCH that links the REQ (see **Lightweight ARCH** below). Each task names the criteria it satisfies, as in the primary mode. The path prefix (`specs/requirements/REQ-` or `specs/architecture/ARCH-`) selects the mode. If an ARCH for this REQ already exists, use the primary mode on it.
 
 **No Criteria table.** A REQ or an ARCH from before version 8.0.0 has an "Acceptance Criterion" column and no Criteria table. Tell the developer. The recommended path is to add the table in the phase that owns the file (`/plan-requirements` or `/plan-architecture`). If the developer wants tasks in the old format, write requirement IDs in `Satisfies`, skip step 6, and say that `/generate-task-checks` and an unattended run refuse such a plan.
 

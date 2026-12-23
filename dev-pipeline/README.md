@@ -1,6 +1,6 @@
 # dev-pipeline
 
-Use the five-phase pipeline to define, design, implement, and review software changes. Run optional QA against the running product after implementation.
+Use the seven-phase pipeline to define, design, plan, implement, and review software changes. Phases 1 to 5 are interactive and end with an approved plan. Phases 6 and 7 run with the developer, or unattended with `/build-feature`. Run optional QA against the running product after implementation.
 
 ## Install
 
@@ -11,11 +11,15 @@ This guide uses short skill names. When you install the marketplace plugin, use 
 ## Pipeline skills
 
 ```text
-1. Requirements → 2. Architecture → 3. Task generation → 4. Implementation
-                                                                |
-                                          +---------------------+-----+
-                                          v                           v
-                                      5. Review                   Optional QA
+1. Requirements → 2. Architecture → 3. Task generation
+                                            |
+              +-----------------------------+-----------------------------+
+              | manual                                                    | unattended
+              v                                                           v
+      6. Implementation                           4. Task checks → 5. Plan challenge
+              |                                                           |
+              v                                                           v
+   7. Review, and optional QA                /build-feature: 6, the task check runs, 7
 ```
 
 | Phase | Skill | Output |
@@ -23,27 +27,31 @@ This guide uses short skill names. When you install the marketplace plugin, use 
 | 1 | [`/plan-requirements`](./skills/plan-requirements/SKILL.md) | Requirements, acceptance criteria, and root-cause analysis for a bug |
 | 2 | [`/plan-architecture`](./skills/plan-architecture/SKILL.md) | Design decisions, contracts, change footprint, and a path to the task file |
 | 3 | [`/generate-tasks`](./skills/generate-tasks/SKILL.md) | Task specifications in `specs/tasks/`, with a verification mode and plan for each task |
-| 4 | [`/implement`](./skills/implement/SKILL.md) | Task changes, verification evidence, and task-scoped commits |
-| 5 | [`/review`](./skills/review/SKILL.md) | A local report from up to 17 checks. Pipeline mode checks the linked specifications and task evidence. General mode accepts a PR, branch, staged changes, or a diff file |
+| 4 | [`/generate-task-checks`](./skills/generate-task-checks/SKILL.md) | Task checks in `specs/qa/QA-<N>-<slug>.md`: how an independent agent proves each task against the criteria |
+| 5 | [`/challenge-plan`](./skills/challenge-plan/SKILL.md) | The challenge log, the developer's approval and the plan hash, in the same file |
+| 6 | [`/implement`](./skills/implement/SKILL.md) | Task changes, verification evidence, and task-scoped commits |
+| 7 | [`/review`](./skills/review/SKILL.md) | A local report from up to 17 checks. Pipeline mode checks the linked specifications and task evidence. General mode accepts a PR, branch, staged changes, or a diff file |
 
 ### Entry points
 
+A manual run does not need Phases 4 and 5. An unattended run needs them: run them after Phase 3, then [`/build-feature`](#unattended-run) runs Phases 6 and 7.
+
 | Work | Phases | Input |
 |---|---|---|
-| New system | 1 → 2 → 3 → 4 → 5 | Start with the problem in Phase 1 |
-| Feature with clear requirements | 2 → 3 → 4 → 5 | Give Phase 2 a brief |
-| Bug that needs root-cause analysis | 1 → 3 → 4 → 5 | Run Phase 1 as root-cause analysis. Pass the REQ file to Phase 3 with `from:` |
-| Small, well-understood change | 3 → 4 → 5 | Pass the brief to Phase 3 with `for:` |
+| New system | 1 → 2 → 3 → 6 → 7 | Start with the problem in Phase 1 |
+| Feature with clear requirements | 2 → 3 → 6 → 7 | Give Phase 2 a brief |
+| Bug that needs root-cause analysis | 1 → 3 → 6 → 7 | Run Phase 1 as root-cause analysis. Pass the REQ file to Phase 3 with `from:` |
+| Small, well-understood change | 3 → 6 → 7 | Pass the brief to Phase 3 with `for:` |
 
 When Phase 3 starts from a REQ file or a brief, it creates a lightweight ARCH before it writes the tasks. The ARCH and TASKS filenames share the same issue-and-slug suffix and live in separate directories.
 
-Implementation uses `tdd` for test-first work, `test-after` for work verified after each increment, `ui` for human confirmation, or `checklist` for command outcomes. Use `/implement T1 auto` for one task without stepping or `/implement auto` for the pending tasks in dependency order. A whole-plan run needs approval. An autonomous UI task needs human confirmation before the skill marks it done in a separate commit.
+Implementation uses `tdd` for test-first work, `test-after` for work verified after each increment, `ui` for human confirmation, or `checklist` for command outcomes. Use `/implement T1 auto` for one task without stepping or `/implement auto` for the pending tasks in dependency order. A whole-plan run needs approval. An autonomous UI task needs human confirmation before the skill marks it done in a separate commit. The `unattended` setting is for the implementer agents of `/build-feature`: they commit a candidate, and a separate agent verifies it.
 
-Review proposes checks for the developer to confirm. Pipeline review always checks task completion. If a required check repeatedly returns no usable report, the verdict is `INCOMPLETE`.
+Review proposes checks for the developer to confirm. Pipeline review always checks task completion. If a required check repeatedly returns no usable report, the verdict is `INCOMPLETE`. A bundled script writes the report, and each report name ends with a timestamp, so a second review does not replace the first. `/build-feature` uses `review auto`, which has no triage question.
 
 ### Task checks and plan challenge
 
-Run these two skills after Phase 3, each in a new session. They are Phases 4 and 5 of the seven-phase flow for unattended implementation. Manual `/implement` does not need them.
+Run Phases 4 and 5 after Phase 3, each in a new session. An unattended run needs them. Manual `/implement` does not.
 
 | Skill | Output |
 |---|---|
@@ -63,7 +71,7 @@ After the approval of Phase 5, [`/build-feature`](./skills/build-feature/SKILL.m
 | C Review | The review checks on the change set |
 | D Review fix | Fix the blocking findings, then the gate again |
 
-`chain.sh` keeps the state of the run and decides each next station. The run never pushes. It ends with one report and the verdict `PASS`, `FAIL` or `INCOMPLETE`. During the run, `.claude/settings.local.json` has deny rules for the plan files, a hook that blocks a push, and a Stop hook. To stop a run, interrupt it and run `bash <skill folder>/chain.sh enforce off`.
+`chain.sh` keeps the state of the run and decides each next station. This version runs one repository. The run never pushes and never opens a pull request. It ends with one report and the verdict `PASS`, `FAIL` or `INCOMPLETE`. During the run, `.claude/settings.local.json` has deny rules for the plan files, a hook that blocks a push and `gh pr create`, and a Stop hook. To stop a run, interrupt it and run `bash <skill folder>/chain.sh enforce off`.
 
 ## Optional QA
 

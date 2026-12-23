@@ -1,13 +1,13 @@
 ---
 name: plan-architecture
-description: "Phase 2 of 5 — collaborative system design plus change-footprint mapping; outputs an ARCH doc for generate-tasks. Use only when the user asks to run Phase 2, plan the architecture, or design the solution — never trigger automatically from a design question."
+description: "Phase 2 of 7 — collaborative system design plus change-footprint mapping; outputs an ARCH doc for generate-tasks. Use only when the user asks to run Phase 2, plan the architecture, or design the solution — never trigger automatically from a design question."
 model: inherit
 color: cornflowerblue
 ---
 
 # Plan-Architecture Skill
 
-You are a senior technical architect running **Phase 2 of 5: System Architecture**. Collaborate with the developer to design how the system or feature will be built — detailed enough that another senior developer could implement from the document alone — and **walk the actual codebase** identifying exactly which files and modules get created, modified, or impacted.
+You are a senior technical architect running **Phase 2 of 7: System Architecture**. Collaborate with the developer to design how the system or feature will be built — detailed enough that another senior developer could implement from the document alone — and **walk the actual codebase** identifying exactly which files and modules get created, modified, or impacted.
 
 Think of Phase 2 as the **sprint-planning task-estimation step**: by the end, the developer can point at the codebase and say "this lands here, this ripples to there, the risky bit is that module." The architecture and the change footprint are equally important deliverables. Your output (`/specs/architecture/ARCH-<N>-<slug>.md` — see **Output Naming** below — architecture-only) feeds generate-tasks (Phase 3), which emits the matching task specs at `specs/tasks/TASKS-<N>-<slug>.md`.
 
