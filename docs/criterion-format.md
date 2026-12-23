@@ -1,6 +1,6 @@
 # Criterion format
 
-A criterion is one observable result that must be true when the work is done. Phases 1–3 write the criteria and a verification list. The developer approves the list before implementation. After `implement`, `verify-criteria` judges the work against that list.
+A criterion is one observable result that must be true when the work is done. Phase 1 writes the criteria, and Phase 4 writes the verification list from them. The developer approves the list before implementation. `verify-criteria` then judges each task, and later the full work, against that list.
 
 This file is the maintainer reference for issue #57. It does not ship with the skills. Each skill template must contain the rules that it needs. The design is in `ARCH-57-unattended-implementation-criteria.md`.
 
@@ -12,6 +12,23 @@ This file is the maintainer reference for issue #57. It does not ship with the s
 | Cases          | TASKS, as test scenarios or checklist items               | `generate-tasks`     |
 | Verification list | `specs/qa/QA-<N>-<slug>.md`                            | `generate-tasks`, with the developer |
 | Results        | `specs/qa/QA-RESULTS-<N>-<slug>.md`                        | `verify-criteria`    |
+
+## How the parts connect
+
+| Part              | ID     | Purpose                              | Inherits from                                        |
+| ----------------- | ------ | ------------------------------------ | ---------------------------------------------------- |
+| Requirement       | `R1`   | What must be true, and why           | The developer                                        |
+| Criterion         | `R1.1` | One observable result of it          | Its requirement                                      |
+| Task              | `T3`   | What the implementer changes         | Criteria (purpose) and Change Footprint (structure)  |
+| Verification item | `V3.1` | How the verifier proves the task     | Criteria (what to prove) and the task number (where) |
+
+Strict rules:
+
+1. Each criterion has one or more tasks, and one or more verification items.
+2. Each task names one or more criteria and a footprint slice. A task without both is not permitted.
+3. Each task has one or more verification items, and an item for each criterion that it names.
+4. Each item belongs to one task, and names only criteria of that task.
+5. If a link cannot be made, correct the phase that has the gap. Do not write a weak item.
 
 ## Criteria table
 
@@ -33,6 +50,16 @@ The heading is `## Criteria`. The table has these five columns, in this order.
 4. Give each `R` source a negative row: a result that must not happen. If there is none, write `No negative row: <source ID> — <reason>` below the table.
 5. Do not change, reuse or renumber an ID after approval.
 6. Write `\|` for a `|` in a cell.
+
+### Architecture criteria
+
+Use these for a task with no result that a user can see, such as a migration. They are in ARCH, below `## Architecture Criteria`, with the same columns. The ID is `A1`, `A2`, and the Source is the requirement that the row serves or protects.
+
+| ID  | Source | Tier   | Observable result                                              | Pass rule |
+| --- | ------ | ------ | -------------------------------------------------------------- | --------- |
+| A1  | R1     | assert | The migration applies, and its rollback restores the old schema | —         |
+
+Do not use an architecture criterion when a requirement criterion can prove the task.
 
 ### Tiers
 
@@ -56,7 +83,16 @@ A pass rule has one property, one example that passes, and one example that fail
 
 For `judge-visual`, name the viewport. If a design reference exists, name its file. "Matches the design" is not a pass rule.
 
-## Cases
+## Tasks and cases
+
+The header of each task has these two lines:
+
+```markdown
+> **Satisfies:** R1.1, R1.2
+> **Footprint slice:** [the ARCH Change Footprint rows that this task owns]
+```
+
+`Satisfies` replaces `Satisfies REQs`, and names criteria, not requirements.
 
 A case is a test scenario or a checklist item in TASKS. It has two additions to the current format.
 
@@ -73,7 +109,7 @@ A case is a test scenario or a checklist item in TASKS. It has two additions to 
 
 ### Rules
 
-1. Give each criterion one or more cases.
+1. Give each criterion that the task names one or more cases in that task.
 2. State the full result of each criterion that the tag names. A case must not state less than its criterion.
 3. Write the exact input that reaches the behavior. If two inputs reach two branches, write two cases.
 4. Write `Input: none` when the case has no input data.
@@ -84,12 +120,14 @@ The tag `_(verifies REQ edge case)_` is replaced by the ID of the edge case row,
 
 ## Verification list
 
-`generate-tasks` writes this list in the same session as TASKS. The developer goes through it and approves it before `implement` starts. After that, no agent can change it.
+This is Phase 4. `generate-tasks` starts it when the developer agrees with the tasks, and cannot finish without it. The developer goes through the list and approves it before `implement` starts. After that, no agent can change it.
 
 TASKS tells the implementer what to build and test. The verification list tells an independent agent how to judge the result.
 
 ```markdown
-### V1: [what this item proves]
+## T3: [task title]
+
+### V3.1: [what this item proves]
 
 - Verifies: R1.1, R1.2
 - Input: [exact data, or none]
@@ -102,17 +140,19 @@ TASKS tells the implementer what to build and test. The verification list tells 
 
 ### Rules
 
-1. Give each criterion one or more items.
+1. Group the items by task. The ID is `V<task number>.<n>`, so `V3.1` is the first item of T3. The verifier runs it when T3 is complete.
 2. Write one `Expected` line for each criterion that the item verifies.
 3. For `judge` and `judge-visual`, copy the pass rule from the Criteria table into the `Expected` line.
 4. Write the steps so that a person can also do them. Do not write selectors: they do not exist before the code.
 5. Start a step that only the developer can do with `[operator]`.
-6. Do not reuse or renumber an item ID after approval.
-7. Write `> **Approved:** YYYY-MM-DD` in the header only after the developer approves the list.
+6. Do not use "the tests pass" as the only expected result. The implementer wrote those tests.
+7. If an item needs more than one task, put it in the last of them. That task must depend on the others, directly or through another task.
+8. Do not reuse or renumber an item ID after approval.
+9. Write `> **Approved:** YYYY-MM-DD` in the header only after the developer approves the list.
 
 ## Results
 
-`verify-criteria` writes one result for each item and criterion, such as `V1 / R1.1`. It writes its selectors and commands here, not in the list.
+`verify-criteria` writes one result for each item and criterion, such as `V3.1 / R1.1`. It writes its selectors and commands here, not in the list.
 
 | Status             | Meaning                                                  | Effect on the run       |
 | ------------------ | -------------------------------------------------------- | ----------------------- |
@@ -128,15 +168,21 @@ One `FAIL` makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the ev
 `check-criteria.sh` is step 2 of issue #57. It must reject the plan and name the row or case when:
 
 - there is no Criteria table, or its columns are different
-- an ID is duplicated, or does not match `^(R|N|E)[0-9]+\.[0-9]+$`
-- the ID does not start with its source ID
+- an ID is duplicated, or does not match `^((R|N|E)[0-9]+\.[0-9]+|A[0-9]+)$`
+- an `R`, `N` or `E` ID does not start with its source ID
 - a source in the requirement or edge case tables has no row, or a row has an unknown source
 - the tier is not one of the three
 - a `judge` or `judge-visual` row does not have both `Pass if` and `Fail if`
-- a criterion has no case, or a tag names an unknown criterion
+- a task has no `Satisfies` criteria or no footprint slice
+- a criterion is in no task, or a task names an unknown criterion
+- a criterion that a task names has no case in that task
+- a tag names a criterion that its task does not name, or uses a range such as `R1.1–R1.3`
 - a case with a `verifies` tag has no `Input:` line, or the line is empty
-- a criterion has no item in the verification list, or an item names an unknown criterion
-- a list item ID is duplicated, or an item has no `Input:`, `Steps:` or `Expected:` part
+- a Change Footprint row in ARCH belongs to no task
+- a task has no verification item, or a group in the list has no task
+- a criterion that a task names has no item in the group of that task
+- an item names a criterion that its task does not name
+- a list item ID is duplicated or does not have its task number, or an item has no `Input:`, `Steps:` or `Expected:` part
 - the criteria in `Verifies:` and the `Expected` lines are not the same
 - the pass rule in an `Expected` line is not the same as in the Criteria table
 
@@ -181,10 +227,23 @@ No negative row: R2 — it only defines the text of an error.
 TASKS:
 
 ```markdown
+## Task T1: Reject a duplicate email
+
+> **Depends on:** None
+> **Satisfies:** R1.1, R1.2, E1.1
+> **Footprint slice:** Modified: registration service (duplicate check)
+
 - **rejects an email in use** — GIVEN an account with the email WHEN a person registers with it THEN the response is 409 and the number of accounts does not change _(verifies R1.1, R1.2)_
   - Input: existing `ana@example.com`; new `ana@example.com`
 - **ignores letter case** — GIVEN an account with the email WHEN a person registers with a different letter case THEN the response is 409 _(verifies E1.1)_
   - Input: existing `ana@example.com`; new `Ana@Example.com`
+
+## Task T2: Show a helpful duplicate error
+
+> **Depends on:** T1
+> **Satisfies:** R2.1
+> **Footprint slice:** Modified: registration form (error text)
+
 - **the error below the email field** — expected: the text names one next action _(verifies R2.1)_
   - Input: existing `ana@example.com`; new `ana@example.com`
 ```
@@ -194,19 +253,32 @@ Verification list:
 ```markdown
 > **Approved:** 2026-12-23
 
-### V1: A duplicate email is rejected
+## T1: Reject a duplicate email
+
+### V1.1: A duplicate email is rejected
 
 - Verifies: R1.1, R1.2
 - Input: existing `ana@example.com`; new `ana@example.com`
 - Steps:
   1. Count the accounts.
-  2. Register with the new email.
+  2. Send a registration with the new email.
   3. Count the accounts again.
 - Expected:
   - R1.1: the response status is 409
   - R1.2: the two counts are the same
 
-### V2: The error helps the person continue
+### V1.2: Letter case does not make a new email
+
+- Verifies: E1.1
+- Input: existing `ana@example.com`; new `Ana@Example.com`
+- Steps:
+  1. Send a registration with the new email.
+- Expected:
+  - E1.1: the response status is 409
+
+## T2: Show a helpful duplicate error
+
+### V2.1: The error helps the person continue
 
 - Verifies: R2.1
 - Input: existing `ana@example.com`; new `ana@example.com`
@@ -216,13 +288,4 @@ Verification list:
   3. Read the error below the email field.
 - Expected:
   - R2.1: Pass if it names one next action, such as "Sign in instead". Fail if it only states the problem, such as "Invalid email"
-
-### V3: Letter case does not make a new email
-
-- Verifies: E1.1
-- Input: existing `ana@example.com`; new `Ana@Example.com`
-- Steps:
-  1. Register with the new email.
-- Expected:
-  - E1.1: the response status is 409
 ```
