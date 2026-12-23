@@ -117,6 +117,13 @@ The header of each task has these two lines:
 
 The footprint slice uses the exact paths of the ARCH Change Footprint rows that the task owns. A description without the path is not sufficient. A path in a second repository starts with the name of that repository, such as `api:src/routes/profile.ts`.
 
+Each footprint path has one owner: it is in the slice of one task. Another task that changes the same file names the path in its `Also touches` line, with the owner:
+
+```markdown
+**Also touches:**
+- `src/services/registration.ts` (owner T1: [the part that this task changes])
+```
+
 A case is a test scenario or a checklist item in TASKS. It has three additions to the current format.
 
 1. **An ID** at the start of the name: `T<task number>.<n>`, such as `T1.2`.
@@ -172,7 +179,7 @@ TASKS tells the implementer what to build and test. The task checks tell an inde
 3. For `judge` and `judge-visual`, copy the pass rule from the Criteria table into the `Expected` line.
 4. Name each case that the check covers in the `Covers:` line. The input of the check must include the input of each of these cases.
 5. Write the steps so that a person can also do them. Do not write selectors: they do not exist before the code.
-6. Start a step that only the developer can do with `[operator]`. Put it last in its check, because each step after it also waits for the developer.
+6. Start a step that only the developer can do with `[operator]`. Put it last in its check, because each step after it also waits for the developer. Mark each `Expected` line that needs the step: `- R2.2 [operator]: [the result]`. A line with no mark must not need the step. Only a marked row can be `PENDING-OPERATOR`.
 7. Do not use "the tests pass" as the only expected result: the implementer wrote those tests. One exception: a criterion that preserves behavior names tests that existed before the task.
 8. If a check needs more than one task, put it in the last of them. That task must depend on the others, directly or through another task.
 9. Do not reuse or renumber a check ID after approval.
@@ -206,6 +213,7 @@ This is Phase 5. `challenge-plan` starts a separate agent that reads REQ, ARCH, 
 | 6   | Each requirement that more than one task builds | "Which check runs the full path, from the user action to the final result?" |
 | 7   | Each requirement with more than one interaction | "Which sequence of interactions does no check run?" |
 | 8   | Each requirement | "Where does the requirement put the result (screen, response, database, log, other system), and which check observes it there?" |
+| 9   | The criteria | "Which two criteria cannot be true together?" Examine criteria of different tasks that name the same element, value or data |
 
 The agent writes one row for each answer. Each requirement needs one or more rows: "no gap found" is also a row. Each row needs one resolution before the approval.
 
@@ -218,7 +226,7 @@ The agent writes one row for each answer. Each requirement needs one or more row
 | 2   | R1     | —     | [answer about the requirement as a whole] | [one of the four below]     |
 ```
 
-The Source column has the ID of the source: `R`, `N` or `E`. Each `R` and `N` source needs one or more rows. The Check column has `—` when the answer is about the requirement as a whole.
+The Source column has the ID of the source: `R`, `N` or `E`. Each `R` and `N` source needs one or more rows. The Check column has `—` when the answer is about the requirement as a whole. For question 9, write the row for one of the two sources, and name the two criteria in the answer.
 
 After an amendment, remove the rows of each changed requirement, and ask the questions again.
 
@@ -260,10 +268,11 @@ The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag,
 1. Observe the product: the running app, a command, or stored data. A test that the implementer wrote is not sufficient as the only evidence.
 2. Write one assertion for each property of the `Expected` line. "The error is visible below the field" needs the correct element, its visibility and its text.
 3. Use the exact values of the `Expected` line.
-4. Give each `assert` row a negative control. Break the behavior in a temporary worktree of the commit under test: the assertion must fail there. When that is not practical, use an input or a state that must fail.
+4. Give each `assert` row a negative control. Rule 8 has the one exception. Break the behavior in a temporary worktree of the commit under test: the assertion must fail there. When that is not practical, use an input or a state that must fail.
 5. Run the control at the first `PASS` of the row. Record the baseline pass and the control failure. A control that does not fail rejects the binding: it goes back to the verifier one time, with a new audit. After a second rejection, the row is `UNKNOWN`, plan. A control that fails for another reason is not valid, and the row is `UNKNOWN`, environment.
 6. `judge` and `judge-visual` rows have no negative control. Their steps collect the evidence, and the pass rule is the assertion.
 7. Do not change a binding after its audit. If it no longer resolves, only the verifier can write it again, with a reason and a new audit.
+8. Bind and audit an operator row with the other rows of its check. Its steps contain the `[operator]` step. Its negative control runs at its first `PASS`, if the control needs no operator step. If it does, write `none: operator`.
 
 The audit agent answers one question for each binding: "Which wrong code would pass this binding?"
 
@@ -286,13 +295,17 @@ A result is valid only for the commit in its section header. With a second repos
 | `PASS`             | The evidence meets the criterion                         | —                       |
 | `FAIL`             | The evidence does not meet it. No "minor" exception      | A repair. `FAIL` if the row is still open at the end |
 | `UNKNOWN`          | The environment failed, or the check cannot run as written. Write which of the two | `INCOMPLETE` |
-| `PENDING-OPERATOR` | The step needs the developer. Each `Expected` line that needs the step has this status | `INCOMPLETE` |
+| `PENDING-OPERATOR` | The step needs the developer. Each `Expected` line with the `[operator]` mark has this status | `INCOMPLETE` |
 
-A `FAIL` row goes to a repair first. A `FAIL` row that is still open at the end makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder.
+A `FAIL` row goes to a repair first. A `FAIL` row that is still open at the end makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder. The folder is local, and git ignores it.
+
+The verifier writes the rows. Each judge writes the status of its row. Only `chain.sh record` writes `complete` or `stopped` in the header.
+
+The result of an operator row is also valid only for its commit. A later code change makes the row `PENDING-OPERATOR` again.
 
 ## What the script checks
 
-`check-criteria.sh` is step 2 of issue #57. `generate-tasks` runs it with `--tasks-only`, which omits the rules for task checks. `generate-task-checks` runs it with `--no-challenge-log`, which omits the two rules for the challenge log, because the log is still empty. `challenge-plan` runs it for all rules, before the approval. It must reject the plan and name the row or case when:
+`check-criteria.sh` is step 2 of issue #57. It is one Bash file with POSIX `awk`. `generate-tasks` runs it with `--tasks-only`, which omits the rules for task checks. `generate-task-checks` runs it with `--no-challenge-log`, which omits the two rules for the challenge log, because the log is still empty. `challenge-plan` runs it for all rules, before the approval. It must reject the plan and name the row or case when:
 
 - there is no Criteria table, or its columns are different
 - an ID is duplicated, or does not match `^((R|N|E)[0-9]+\.[0-9]+|AC[0-9]+)$`
@@ -304,6 +317,8 @@ A `FAIL` row goes to a repair first. A `FAIL` row that is still open at the end 
 - a task has no `Satisfies` criteria or no footprint slice
 - a footprint slice has a path that is not a New, Modified or Deleted row of the ARCH Change Footprint
 - a New, Modified or Deleted row of the Change Footprint belongs to no task
+- a footprint path is in the slice of two tasks
+- an `Also touches` line names a path that is not a row of the Change Footprint, or does not name the task that owns the path
 - a task depends on a task that does not exist, or the dependencies have a cycle
 - a criterion is in no task, or a task names an unknown criterion
 - a criterion that a task names has no case in that task
@@ -321,6 +336,7 @@ Not with `--tasks-only`:
 - the criteria in `Verifies:` and the `Expected` lines are not the same
 - the pass rule in an `Expected` line is not the same as in the Criteria table
 - an `[operator]` step is not the last step of its check
+- a check has an `[operator]` step and no `Expected` line with the `[operator]` mark, or it has a marked line and no `[operator]` step
 
 Not with `--tasks-only` or `--no-challenge-log`:
 
@@ -334,6 +350,7 @@ The script checks form, not meaning. These checks need a reader:
 | The criterion is clear, and its negative row is correct          | Cold read      |
 | The case or check is as strong as its criterion, and wrong code fails it | Plan challenge, recorded in the challenge log |
 | The checks of one requirement prove it together | Plan challenge, questions 5 to 8 |
+| No two criteria conflict | Plan challenge, question 9 |
 | The list proves what the developer wants                         | The developer, in the walkthrough |
 | The binding proves its check                                     | The audit agent |
 

@@ -82,11 +82,11 @@ If a pending step is not High, a review can pass while a CI job is red. The repo
 | ---- | ---------------------------------------------------------------------------------------------------------- |
 | 2    | Test that `check-criteria.sh` rejects a range in a tag, such as `R1.1–R1.3`                                |
 | 2    | Test that an ID in the `Satisfies REQs` line alone does not count as a case                                |
+| 2    | `task-completion.md` and `requirement-coverage.md`: use the same rule for a pending operator step          |
+| 2    | Keep High for missing code, a missing test, or missing evidence that the agent can produce                 |
 | 3    | A custom browser script must collect console errors, not only page errors                                  |
 | 3    | Find out if a static component build hides development warnings (not verified)                             |
-| 4    | `task-completion.md` and `requirement-coverage.md`: use the same rule for a pending operator step          |
-| 4    | Keep High for missing code, a missing test, or missing evidence that the agent can produce                 |
-| 4    | Tell each review check to read only. One check ran mutations without a request for 14 minutes, and its first results were wrong |
+| 5    | Tell each review check to read only. One check ran mutations without a request for 14 minutes, and its first results were wrong |
 
 ## Limits of this retro
 
