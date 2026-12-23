@@ -5,7 +5,7 @@
 > **Phase:** 2 of 5 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. No skill is changed yet.
+> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. Revision 3 (Q13, Q14) records the developer's correction of 2026-12-23. No skill is changed yet.
 
 All steps go on one branch, `feat/57/unattended-implementation-criteria`, and into one pull request. There are no child issues. This file has no `Tasks:` row.
 
@@ -25,6 +25,8 @@ All steps go on one branch, `feat/57/unattended-implementation-criteria`, and in
 | Q10 | The skill name is `verify-criteria` (revision 2)          | The short name. Claude Code has a bundled skill with that name           |
 | Q11 | Input data has its own `Input:` line (revision 2)         | Inside `GIVEN`. A script cannot check it, and checklists have no `GIVEN` |
 | Q12 | A cold read tests the requirements before Phase 2 (revision 2) | Only the plan challenge. It finds an unclear requirement too late   |
+| Q13 | `generate-tasks` writes the verification list, and the developer approves it before `implement` (revision 3) | `verify-criteria` writes it after the code. The agent then sets its own exam |
+| Q14 | The order is `implement`, `verify-criteria`, `review` (revision 3) | `verify-criteria` after `review`. Review time is lost on work that fails its criteria |
 
 ### Steps
 
@@ -32,7 +34,7 @@ All steps go on one branch, `feat/57/unattended-implementation-criteria`, and in
 | ---- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
 | 0    | This architecture                                                    | Approved                                                   |
 | 1    | Criterion format                                                     | Done. The format is in `docs/criterion-format.md`          |
-| 2    | Phases 1–3 produce criteria                                          | The `check-criteria.sh` tests pass                         |
+| 2    | Phases 1–3 produce criteria and the verification list                | The `check-criteria.sh` tests pass                         |
 | 3    | `verify-criteria` replaces `plan-qa` and `execute-qa`                         | The moved driver tests pass, and no file names an old skill |
 | 4    | Unattended `implement` and `review`, criteria protection             | The `chain.sh` tests pass                                  |
 | 5    | #50, #51, then fix loop, `/deliver`, report, version 8.0.0           | A run on a disposable example ends with a report           |
@@ -41,18 +43,21 @@ Each step has its own session and commits. Each session starts with a short plan
 
 ## 2. Summary
 
-Phases 1–3 write one table of criteria and one case for each criterion. The developer approves the plan one time, and a script records that commit. After that, the main agent runs `implement`, `review`, `verify-criteria` and at most 2 fix rounds. The run ends with one report.
+Phases 1–3 write the criteria, the tasks and the verification list. The developer goes through the list and approves it, and a script records that commit. After that, the main agent runs `implement`, `verify-criteria`, `review` and at most 2 fix rounds. The run ends with one report.
 
 ```
  Developer, interactive
- REQ --> ARCH --> TASKS --> plan challenge --> approve
-                                                  |
- Agent, unattended                                v
- implement --> review --> verify-criteria --> findings? --no--> report
-                 ^                                |              ^
-                 |                               yes             |
-                 +------------- fix <-------------+      (also after 2 rounds)
+ REQ --> ARCH --> TASKS + verification list --> challenge --> approve
+                                                                 |
+ Agent, unattended                                               v
+ implement --> verify-criteria --> review --> findings? --no--> report
+                   ^     |                        |
+                   |   failed                    yes
+                   |     v                        |
+                   +--- fix <---------------------+
 ```
+
+After 2 fix rounds, the run stops and writes the report.
 
 ## 3. Scope from #44 (agreed 2026-12-23)
 
@@ -90,7 +95,7 @@ One row is one observable result. The tiers come from `plan-qa`.
 | Negative row | Each `R` source has a row for what must not happen, or the REQ says why it has none |
 | Input     | Each case has an `Input:` line with the exact data. Write `Input: none` if it has none |
 | Stable ID | Do not reuse or renumber an ID after approval                                 |
-| Coverage  | Each source has 1 or more rows. Each row has 1 or more cases in TASKS         |
+| Coverage  | Each source has 1 or more rows. Each row has 1 or more cases in TASKS, and 1 or more items in the verification list |
 
 `docs/` does not ship with the skills. `docs/criterion-format.md` is the maintainer reference, and each template contains the rules that it needs.
 
@@ -100,7 +105,7 @@ The table is in REQ. With no REQ, it is in ARCH next to "Inferred Requirements".
 | ------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `plan-requirements` | The Criteria table. It replaces the "Acceptance Criterion" column                                           | No source without a row. No `judge` row without a pass rule. The cold read has no open question |
 | `plan-architecture` | A "Verification Access" section: how to observe, test data, env names, approved risky steps, operator steps | Each criterion has a way to observe it                      |
-| `generate-tasks`    | `_(verifies R1.1)_` and the input data on each scenario or checklist item                                   | `check-criteria.sh` passes, then the plan challenge         |
+| `generate-tasks`    | `_(verifies R1.1)_` and the input data on each scenario or checklist item. The verification list            | `check-criteria.sh` passes, then the plan challenge, then the developer approves the list |
 
 **Interview.** The questions of `plan-qa` Phase B move to the phase that can answer them.
 
@@ -113,9 +118,11 @@ The table is in REQ. With no REQ, it is in ARCH next to "Inferred Requirements".
 
 **Cold read.** Before the REQ is final, a separate agent reads only the REQ. It does not see the conversation. For each criterion it writes one result that passes and one that fails. It also lists each question that it cannot answer. You compare its results with your intent. A difference shows an unclear criterion, and you correct the row. With no REQ, the cold read uses the ARCH.
 
-**Plan challenge.** A separate agent reads REQ, ARCH and TASKS. For each case it answers: "Which wrong code would pass this case?" It also looks for a result that a requirement states and no criterion row has. You resolve each answer before approval.
+**Verification list.** `generate-tasks` writes `specs/qa/QA-<N>-<slug>.md` in the same session as TASKS. Each item has the criteria that it verifies, the input, the steps and the expected results. The steps are actions in product terms, because selectors do not exist yet. The format is in `docs/criterion-format.md`.
 
-**Approval sheet.** `/deliver` shows one page before you approve: the criteria, the pass rules, the risky steps, and the challenge answers. You approve this page and not three long files.
+**Plan challenge.** A separate agent reads REQ, ARCH, TASKS and the verification list. For each case and each list item it answers: "Which wrong code would pass this case?" It also looks for a result that a requirement states and no criterion row has. You resolve each answer in the walkthrough.
+
+**Walkthrough and approval.** You go through the verification list with the agent, one group of items at a time. You accept, change, add or remove items. The agent then runs `check-criteria.sh` again. The run cannot start before you approve the list. This is the one approval, and it is where you control what "done" means.
 
 ## 5. Protection of the criteria
 
@@ -123,7 +130,7 @@ The table is in REQ. With no REQ, it is in ARCH next to "Inferred Requirements".
 
 | Frozen    | Can change                                          |
 | --------- | --------------------------------------------------- |
-| REQ, ARCH | —                                                   |
+| REQ, ARCH, verification list | —                                |
 | TASKS     | `Status`, `Blocked`, `### Evidence`, `## Decisions` |
 
 The script detects an edit and stops the run. It cannot prevent the edit, and it does not stop a deliberate false approval commit.
@@ -159,25 +166,29 @@ Collaborative `/implement T<n>` does not change. Only autonomous runs change.
 | Irreversible or H-risk step           | Continue only if ARCH lists it and you approved it    |
 | Remote action                         | Never run it. Put it in the report                    |
 
-### review
-
-A new `auto` argument skips the triage question. It runs each check, except when the diff makes its "When to skip" rule true. `test-coverage` always runs. The report lists each skip with its reason. Each check gets one rule: read only.
-
 ### verify-criteria (replaces `plan-qa` and `execute-qa`)
 
-A fresh subagent gets the artifacts and the diff command. It does not get the implementer's reasoning.
+It runs directly after `implement`, with no operator. A fresh subagent gets the approved verification list, the other artifacts and the diff command. It does not get the implementer's reasoning.
 
-1. Bind each case to selectors and commands. Write `specs/qa/QA-<N>-<slug>.md`.
-2. Quote each criterion exactly. `chain.sh check` compares the quotes.
-3. Run the cases with the current drivers, in one lane. Run only the tests that a case names.
+1. Read each item of the approved list. Do not add, remove, change or replace an item.
+2. Bind the steps to selectors and commands. Write the binding in the results file, not in the list.
+3. Run the items with the current drivers, in one lane. Run only the tests that an item names.
 4. Judge `judge` and `judge-visual` rows against the written pass rule only. Judge one row at a time.
    - Write the evidence before the verdict: the command and its output, or the screenshot path.
    - A row that does not meet its rule is `FAIL`. The judge cannot excuse it as minor.
-   - If the evidence is not sufficient, the status is `UNKNOWN`. The run is then `INCOMPLETE`.
+   - If the evidence is not sufficient, or an item cannot run as written, the status is `UNKNOWN`. The run is then `INCOMPLETE`.
 5. Break each tested behavior in a temporary worktree. Its test must fail.
-6. Write `QA-RESULTS-<N>-<slug>.md`.
+6. Write `QA-RESULTS-<N>-<slug>.md`, with one result for each item and criterion. `chain.sh check` fails if one is missing.
 
 An operator step gets the status `PENDING-OPERATOR`. The run is then `INCOMPLETE`, not `PASS`. The file names stay, so `archive-issue` still finds them.
+
+An idea for a new check goes into the report as a suggestion. It does not change the verdict.
+
+**With no specs (PR, branch, bug),** there is no approved list. The skill first writes the list with you, and you approve it. Then it runs the same steps.
+
+### review
+
+A new `auto` argument skips the triage question. It runs each check, except when the diff makes its "When to skip" rule true. It starts only after `verify-criteria` has no failed item. `requirement-coverage` reads the verification results as evidence. `test-coverage` always runs. The report lists each skip with its reason. Each check gets one rule: read only.
 
 ### report files (#50, #51)
 
@@ -185,7 +196,14 @@ Each review report name gets a timestamp, so a second round does not overwrite t
 
 ### fix
 
-Each finding gets `fix`, `won't-fix` (with a reason) or `defer`. A failed case gets a test first, when a test can observe it. The fixes use the task modes. A "Resolution" section goes into the review report. Then `review` checks the changed findings again and `verify-criteria` runs again. A `won't-fix` on a Critical or High finding does not change the verdict to PASS.
+| Source of the finding      | Next steps                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------ |
+| `verify-criteria` failed   | Fix, then `verify-criteria` again. `review` waits                              |
+| `review` has findings      | Fix, then `verify-criteria` again, then `review` checks the changed findings   |
+
+Each fix pass is one round. The limit is 2 rounds for the full run, not for each source. A fix after review can break a criterion, so `verify-criteria` always runs again.
+
+Each finding gets `fix`, `won't-fix` (with a reason) or `defer`. A failed item gets a test first, when a test can observe it. The fixes use the task modes. A review finding gets an entry in a "Resolution" section of the review report. A `won't-fix` on a Critical or High finding does not change the verdict to PASS.
 
 ### report
 
@@ -201,6 +219,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | ------------------------------------------------------------------ | ---- |
 | `docs/criterion-format.md`                                         | 1    |
 | `generate-tasks/check-criteria.sh`, `tests/check-criteria.test.sh` | 2    |
+| `generate-tasks/verification-template.md`                          | 2    |
 | `verify-criteria/SKILL.md`, `verify-criteria/artifact-template.md`                   | 3    |
 | `deliver/chain.sh`, `tests/chain.test.sh`                          | 4    |
 | `deliver/SKILL.md` | 5 |
@@ -219,7 +238,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ---- |
 | `plan-requirements/{SKILL.md,artifact-template.md}`                                                            | Criteria table, interview questions, cold read   | 2    |
 | `plan-architecture/{SKILL.md,artifact-template.md}`                                                            | Verification Access, criteria with no REQ        | 2    |
-| `generate-tasks/{SKILL.md,artifact-template.md}`                                                               | Result IDs, `Input:` line, gate, plan challenge, `## Decisions` | 2    |
+| `generate-tasks/{SKILL.md,artifact-template.md}`                                                               | Result IDs, `Input:` line, verification list and its walkthrough, gate, plan challenge, `## Decisions` | 2    |
 | `review/sub-skills/requirement-coverage.md`                                                                    | Read the Criteria table and `R1.1` tags          | 2    |
 | `implement/{SKILL.md,modes/ui.md}`, `review/SKILL.md`, `plan-architecture/SKILL.md`, `generate-tasks/SKILL.md` | New skill names and driver path                  | 3    |
 | `archive-issue/SKILL.md`, `README.md`, `dev-pipeline/README.md`, `CLAUDE.md`, `docs/skill-refactor-guide.md`   | New skill names and test path                    | 3    |
@@ -260,7 +279,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | The session stops in the middle      | `/deliver` again. `chain.sh next` finds the step |
 | The app or env fails during `verify-criteria` | Status `INCOMPLETE` with the reason. Never PASS  |
 | A review check returns nothing       | Retry one time, then `INCOMPLETE` (current rule) |
-| The agent edits a criterion          | `chain.sh check` stops the run                   |
+| The agent edits a criterion or a list item | `chain.sh check` stops the run                   |
 | Round 2 still has findings           | Stop. The report lists them. Verdict FAIL        |
 
 ## 11. Out of scope
@@ -284,7 +303,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | Examples with scores calibrate an evaluator                       | [Harness][h], read     | `Pass if` and `Fail if` with examples    |
 | Ask for evidence, not a statement of success                      | [Best practices][b], read | Evidence before the verdict           |
 | Claude interviews the user until it can write the spec            | [Best practices][b], read | Interview questions                   |
-| The bottleneck moves to the steps before and after the build      | [Playbook][p], read    | Approval sheet, report order             |
+| The bottleneck moves to the steps before and after the build      | [Playbook][p], read    | Verification list walkthrough, report order |
 | Each incident becomes a permanent check                           | [Playbook][p], second-hand | Out of scope for 8.0.0               |
 
 | Idea not used                                              | Reason                                                                  |

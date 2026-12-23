@@ -1,6 +1,6 @@
 # Criterion format
 
-A criterion is one observable result that must be true when the work is done. Phases 1–3 write the criteria, the developer approves them, and `verify-criteria` judges the work against them.
+A criterion is one observable result that must be true when the work is done. Phases 1–3 write the criteria and a verification list. The developer approves the list before implementation. After `implement`, `verify-criteria` judges the work against that list.
 
 This file is the maintainer reference for issue #57. It does not ship with the skills. Each skill template must contain the rules that it needs. The design is in `ARCH-57-unattended-implementation-criteria.md`.
 
@@ -10,6 +10,7 @@ This file is the maintainer reference for issue #57. It does not ship with the s
 | -------------- | --------------------------------------------------------- | -------------------- |
 | Criteria table | REQ. With no REQ, ARCH, next to "Inferred Requirements"   | `plan-requirements`, or the skill that writes the ARCH |
 | Cases          | TASKS, as test scenarios or checklist items               | `generate-tasks`     |
+| Verification list | `specs/qa/QA-<N>-<slug>.md`                            | `generate-tasks`, with the developer |
 | Results        | `specs/qa/QA-RESULTS-<N>-<slug>.md`                        | `verify-criteria`    |
 
 ## Criteria table
@@ -81,13 +82,43 @@ A case is a test scenario or a checklist item in TASKS. It has two additions to 
 
 The tag `_(verifies REQ edge case)_` is replaced by the ID of the edge case row, such as `_(verifies E1.1)_`.
 
+## Verification list
+
+`generate-tasks` writes this list in the same session as TASKS. The developer goes through it and approves it before `implement` starts. After that, no agent can change it.
+
+TASKS tells the implementer what to build and test. The verification list tells an independent agent how to judge the result.
+
+```markdown
+### V1: [what this item proves]
+
+- Verifies: R1.1, R1.2
+- Input: [exact data, or none]
+- Steps:
+  1. [action in product terms]
+- Expected:
+  - R1.1: [the result, with exact values]
+  - R1.2: [the result, with exact values]
+```
+
+### Rules
+
+1. Give each criterion one or more items.
+2. Write one `Expected` line for each criterion that the item verifies.
+3. For `judge` and `judge-visual`, copy the pass rule from the Criteria table into the `Expected` line.
+4. Write the steps so that a person can also do them. Do not write selectors: they do not exist before the code.
+5. Start a step that only the developer can do with `[operator]`.
+6. Do not reuse or renumber an item ID after approval.
+7. Write `> **Approved:** YYYY-MM-DD` in the header only after the developer approves the list.
+
 ## Results
+
+`verify-criteria` writes one result for each item and criterion, such as `V1 / R1.1`. It writes its selectors and commands here, not in the list.
 
 | Status             | Meaning                                                  | Effect on the run       |
 | ------------------ | -------------------------------------------------------- | ----------------------- |
 | `PASS`             | The evidence meets the criterion                         | —                       |
 | `FAIL`             | The evidence does not meet it. No "minor" exception      | `FAIL`                  |
-| `UNKNOWN`          | The evidence is not sufficient for a verdict             | `INCOMPLETE`            |
+| `UNKNOWN`          | The evidence is not sufficient, or the item cannot run as written | `INCOMPLETE`            |
 | `PENDING-OPERATOR` | A step needs the developer                               | `INCOMPLETE`            |
 
 One `FAIL` makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status.
@@ -104,13 +135,18 @@ One `FAIL` makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the ev
 - a `judge` or `judge-visual` row does not have both `Pass if` and `Fail if`
 - a criterion has no case, or a tag names an unknown criterion
 - a case with a `verifies` tag has no `Input:` line, or the line is empty
+- a criterion has no item in the verification list, or an item names an unknown criterion
+- a list item ID is duplicated, or an item has no `Input:`, `Steps:` or `Expected:` part
+- the criteria in `Verifies:` and the `Expected` lines are not the same
+- the pass rule in an `Expected` line is not the same as in the Criteria table
 
 The script checks form, not meaning. These checks need a reader:
 
 | Check                                                            | Done by        |
 | ---------------------------------------------------------------- | -------------- |
 | The criterion is clear, and its negative row is correct          | Cold read      |
-| The case is as strong as its criterion, and wrong code fails it  | Plan challenge |
+| The case or list item is as strong as its criterion, and wrong code fails it | Plan challenge |
+| The list proves what the developer wants                         | The developer, in the walkthrough |
 
 ## Example
 
@@ -151,4 +187,42 @@ TASKS:
   - Input: existing `ana@example.com`; new `Ana@Example.com`
 - **the error below the email field** — expected: the text names one next action _(verifies R2.1)_
   - Input: existing `ana@example.com`; new `ana@example.com`
+```
+
+Verification list:
+
+```markdown
+> **Approved:** 2026-12-23
+
+### V1: A duplicate email is rejected
+
+- Verifies: R1.1, R1.2
+- Input: existing `ana@example.com`; new `ana@example.com`
+- Steps:
+  1. Count the accounts.
+  2. Register with the new email.
+  3. Count the accounts again.
+- Expected:
+  - R1.1: the response status is 409
+  - R1.2: the two counts are the same
+
+### V2: The error helps the person continue
+
+- Verifies: R2.1
+- Input: existing `ana@example.com`; new `ana@example.com`
+- Steps:
+  1. Open the registration page.
+  2. Register with the new email.
+  3. Read the error below the email field.
+- Expected:
+  - R2.1: Pass if it names one next action, such as "Sign in instead". Fail if it only states the problem, such as "Invalid email"
+
+### V3: Letter case does not make a new email
+
+- Verifies: E1.1
+- Input: existing `ana@example.com`; new `Ana@Example.com`
+- Steps:
+  1. Register with the new email.
+- Expected:
+  - E1.1: the response status is 409
 ```
