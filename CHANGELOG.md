@@ -1,5 +1,60 @@
 # Changelog
 
+## v8.0.0 — 2026-12-23
+
+### Breaking
+
+- **Seven phases (`#57`).** The pipeline has five interactive phases: requirements,
+  architecture, tasks, task checks and plan challenge. `implement` is Phase 6 (it was
+  Phase 4), and `review` is Phase 7 (it was Phase 5). A manual run does not need Phases 4
+  and 5.
+- **One criterion format (`#57`).** A REQ has a Criteria table with IDs (`R1.1`) in place of
+  the "Acceptance Criterion" column. A task names its criteria in `Satisfies`, and each
+  case has an ID (`T3.1`), a `_(verifies R1.1)_` tag and an `Input:` line.
+  `docs/criterion-format.md` has the format. `check-criteria.sh` checks the links.
+- **`run-task-checks` replaces `plan-qa` and `execute-qa` (`#57`).** An old QA plan still
+  runs: `/run-task-checks specs/qa/QA-<N>-<slug>.md`. Remove an installed copy of the old
+  skills with `scripts/sync-skills.sh nuke --force plan-qa execute-qa`.
+- **Each review report name ends with a timestamp (`#50`).** `CODE-REVIEW-PR-21.md` is now
+  `CODE-REVIEW-PR-21-2026-11-06-0942.md`. A second review does not replace the first.
+
+### Features
+
+- **`/build-feature` (`#57`)** — runs an approved plan with no developer at the screen, in
+  Claude Code only. It implements each task, runs its task checks, runs the gate on the
+  full list, reviews, fixes the blocking findings, and writes one report with the verdict
+  `PASS`, `FAIL` or `INCOMPLETE`. `chain.sh` keeps the state record and decides each next
+  station. A run uses one repository. It never pushes and never opens a pull request.
+- **`/generate-task-checks` and `/challenge-plan` (`#57`)** — Phases 4 and 5. The first
+  writes how an independent agent proves each task. The second follows each requirement
+  to its checks, and records the developer's approval and the plan hash.
+- **Bindings in `run-task-checks` (`#57`)** — the first verifier of a task binds each
+  approved check one time to exact commands. A fresh agent audits the binding, and each
+  later run replays it on a commit.
+- **`implement` has an `unattended` setting (`#57`)** — for the implementer agents of
+  `/build-feature`: a candidate commit, a recorded decision in place of a question, and
+  `blocked` in place of "stop and discuss". The collaborative setting and `auto` do not
+  change.
+- **`review auto` (`#57`)** — the review of an unattended run. It has no triage question,
+  runs each check that the diff does not skip, gives each finding an ID, and has its own
+  verdict table. The report has a "Resolution" section for the review fix.
+- **QA browser driver (`#57`)** — new commands `get-text`, `assert-visible` and
+  `viewport`. `console-errors` gives the errors of the current case.
+
+### Fixes
+
+- `review` writes its report with the bundled `save-report.sh`. The script builds the
+  name, never overwrites a file, writes no empty report, and prints the path (`#51`).
+- `scripts/sync-skills.sh pull` with no name skips a target copy whose skill is not in the
+  checkout, and prints the `nuke --force` command for it (`#57`).
+
+### Maintenance
+
+- New test suites: `tests/check-criteria.test.sh`, `tests/chain.test.sh` and
+  `tests/save-report.test.sh` (`#57`).
+- `archive-issue` archives each timestamped review report and the report of an unattended
+  run (`#57`).
+
 ## v7.0.0 — 2026-12-04
 
 ### Breaking

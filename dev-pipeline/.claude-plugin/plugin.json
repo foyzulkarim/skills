@@ -1,7 +1,7 @@
 {
   "name": "dev-pipeline",
-  "description": "A 5-phase development pipeline (requirement engineering, system architecture, task generation, verified implementation, code review) with an optional QA gate (run-task-checks) for changes that have a running surface worth driving — independent of /review, run sequentially or in parallel at the developer's discretion — plus supporting skills for branch bootstrap, worktree lanes, issue archival, release notes, session stats, session cost tracking, and conventional commits",
-  "version": "7.0.0",
+  "description": "A 7-phase development pipeline (requirement engineering, system architecture, task generation, task checks, plan challenge, verified implementation, code review) with an unattended run of an approved plan (build-feature) and an optional QA gate (run-task-checks) for changes that have a running surface worth driving — independent of /review, run sequentially or in parallel at the developer's discretion — plus supporting skills for branch bootstrap, worktree lanes, issue archival, release notes, session stats, session cost tracking, and conventional commits",
+  "version": "8.0.0",
   "author": {
     "name": "foyzulkarim"
   },
