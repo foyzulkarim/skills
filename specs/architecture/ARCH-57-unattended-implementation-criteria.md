@@ -5,7 +5,7 @@
 > **Phase:** 2 of 7 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** draft, not approved. No skill is changed yet.
+> **Status:** approved by the developer on 2026-12-23. No skill is changed yet.
 
 This document states the current design only. The earlier text, with its history and its sources, is in git: `git show 20a6978:specs/architecture/ARCH-57-unattended-implementation-criteria.md`. Commit `c44776e` of this file has the decisions Q1 to Q47 with the rejected choices, the risks, the deferred proposals and the plan for the trial.
 
