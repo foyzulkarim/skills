@@ -631,7 +631,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | `generate-task-checks/{SKILL.md,artifact-template.md}` | 2 |
 | `generate-task-checks/check-criteria.sh`, and a copy in `generate-tasks/` and in `challenge-plan/`. `tests/check-criteria.test.sh` also fails when the copies differ | 2 |
 | `challenge-plan/SKILL.md` | 2 |
-| `run-task-checks/SKILL.md`, `run-task-checks/artifact-template.md`, `run-task-checks/bindings-template.md` | 3 |
+| `run-task-checks/{SKILL.md,artifact-template.md,bindings-template.md,browser-driver.md,qa-plan.md}` | 3 |
 | `build-feature/SKILL.md`, `build-feature/chain.sh`, `tests/chain.test.sh` | 4 |
 | `build-feature/check-criteria.sh`, a fourth copy. The copy test of step 2 then includes it | 4 |
 | The enforcement settings that `/build-feature` writes and removes | 4 |
@@ -644,6 +644,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | Path | Step |
 | ---- | ---- |
 | `execute-qa/{qa-browser.mjs,qa-clips.mjs,qa.test.mjs}` to `run-task-checks/` | 3 |
+| `plan-qa/artifact-template.md` to `run-task-checks/qa-plan-template.md` | 3 |
 | Delete `plan-qa/` and `execute-qa/`, after old plans pass the tests | 3 |
 
 ### Modified
@@ -658,7 +659,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | `dev-pipeline/README.md` | Rows for `generate-task-checks` and `challenge-plan` | 2 |
 | `implement/task-procedure.md` | Read the Criteria table, and use the `Input:` line of a case | 2 |
 | `CLAUDE.md`, `AGENTS.md` | `tests/check-criteria.test.sh` in the lists of test commands | 2 |
-| `implement/{SKILL.md,modes/ui.md}`, `review/SKILL.md`, `plan-architecture/SKILL.md`, `generate-tasks/SKILL.md` | New skill names and driver path | 3 |
+| `implement/{SKILL.md,modes/ui.md}`, `review/SKILL.md`, `plan-architecture/SKILL.md`, `generate-tasks/SKILL.md`, `generate-task-checks/SKILL.md` | New skill names and driver path | 3 |
 | `archive-issue/SKILL.md`, `README.md`, `dev-pipeline/README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/skill-refactor-guide.md` | New skill names and test path, `QA-BINDINGS-<N>-*.md` row | 3 |
 | Plugin and marketplace manifests | The description names the new skill | 3 |
 | `.gitignore` | The comment names the new skill. Evidence folders for each attempt | 3 |
@@ -717,6 +718,7 @@ This table lists the behavior that can be lost when `plan-qa` and `execute-qa` a
 | A text assertion on a hidden element must not prove "visible" | `expect-text` passes on a hidden element today. A binding adds a visibility assertion |
 | Console errors belong to one case | An error of one check reaches the next check today |
 | The clip helper knows `UNKNOWN` and `PENDING-OPERATOR` | It knows only the old verdicts |
+| A command that returns the text of one element (`get-text`) | A judged row needs the text as its evidence. Step 3 added this correction |
 
 ### Step 4: fixture tests
 
