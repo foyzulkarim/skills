@@ -5,7 +5,7 @@
 > **Phase:** 2 of 5 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. Revision 3 (Q13, Q14) and revisions 4 to 6 (Q8, Q10, Q15 to Q20: four phases, two loops, names) record the developer's design of 2026-12-23. No skill is changed yet.
+> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. Revision 3 (Q13, Q14) and revisions 4 to 7 (Q8, Q10, Q15 to Q20: four phases, two loops, names) record the developer's design of 2026-12-23. No skill is changed yet.
 
 All steps go on one branch, `feat/57/unattended-implementation-criteria`, and into one pull request. There are no child issues. This file has no `Tasks:` row.
 
@@ -30,9 +30,9 @@ All steps go on one branch, `feat/57/unattended-implementation-criteria`, and in
 | Q15 | Task checks are Phase 4, an interactive phase with its own file and approval (revision 4) | A part of the task spec. Its purpose is then not visible |
 | Q16 | Phase 4 has its own skill, `generate-task-checks` (revision 5) | `generate-tasks` runs both phases. One skill then has too many instructions and writes too many files |
 | Q17 | Each task has 1 or more checks. No exception (revision 4) | Only tasks with visible behavior. The other tasks then have no judge |
-| Q18 | Loop 1 verifies each task. Loop 2 reviews the full change set (revision 4) | One verification after all tasks. Later tasks then build on a mistake |
+| Q18 | Loop 1 proves each task. Loop 2 reviews the pull request against the requirements (revision 4) | One verification after all tasks. Later tasks then build on a mistake |
 | Q19 | Quality has priority over token cost (revision 4) | Skip checks to save tokens. A late fix costs more than an early check |
-| Q20 | In loop 2, all checks run after each fix, before the next review (revision 6) | Only the checks of the changed task. A fix can break any task |
+| Q20 | One gate runs all checks, and only a pass opens the review. A failure goes back to the task loop with the failed task numbers, also after a review fix (revision 7) | The review fix repairs the broken task. Two skills then repair tasks in different ways |
 
 ### Steps
 
@@ -63,24 +63,30 @@ The work has four interactive phases and two autonomous loops. The developer con
       +------+------+
              v
  4 TASK CHECKS --> plan challenge --> developer approves
-                                                      |
- AUTONOMOUS, by the controller agent                  v
-
- 5 LOOP 1, each task:   implementer --> verifier --pass--> commit, next task
-                             ^             |
-                             +----fail-----+
-                                                      |
-                                       all tasks done v
-   END OF LOOP 1:       run all checks one time
-                                                      |
-                                                      v
- 6 LOOP 2, full branch: review --no findings--> report
-                          ^  |
-                          |  +--findings--> fix --> run all checks --pass--+
-                          |                  ^             |               |
-                          |                  +----fail-----+               |
-                          +------------------------------------------------+
 ```
+
+```
+ AUTONOMOUS, by the controller agent
+
+          task numbers: first all of them, later only the failed ones
+                 |
+                 v
+ A TASK LOOP     implement --> run the checks of the task --> commit
+                 ^                                              |
+                 | failed task numbers                all tasks done
+                 |                                              v
+ B GATE          +---------------- fail ---------------- run ALL checks <---+
+                                                                |           |
+                                                              pass          |
+                                                                v           |
+ C REVIEW                         pull request against the requirements     |
+                                                 |              |           |
+                                               none         findings        |
+                                                 v              v           |
+                                              REPORT      D REVIEW FIX -----+
+```
+
+Loop 1 is A and B. Loop 2 is C, D and B. Section 7 has the input and output of each station.
 
 ### The four phases
 
@@ -211,8 +217,8 @@ The script detects an edit and stops the run. It cannot prevent the edit, and it
 | Command            | Effect                                                                  |
 | ------------------ | ----------------------------------------------------------------------- |
 | `chain.sh approve` | Checks for a clean tree and coverage, then commits the plan             |
-| `chain.sh next`    | Prints the one next step                                                |
-| `chain.sh check`   | Fails if criteria changed, a task has no passing result or no commit, or a report is missing |
+| `chain.sh next`    | Prints the next station and its input, such as "A: T3, T5"              |
+| `chain.sh check`   | Fails if criteria changed, a task has no passing result or no commit, a review started without a passed gate, or a report is missing |
 
 The script does not force the agent to continue. It makes a skipped step visible.
 
@@ -224,34 +230,53 @@ The controller starts all subagents. No step needs a subagent to start a subagen
 
 ## 7. The steps of the run
 
-### Loop 1: each task
+The run is a machine with four stations. Each station has one purpose, and its output is the input of the next one. The controller moves the work between them.
 
-1. The controller starts an implementer for the task.
+| Station       | Input                                              | Work                                        | Output                             | Next                    |
+| ------------- | -------------------------------------------------- | ------------------------------------------- | ---------------------------------- | ----------------------- |
+| A Task loop   | Task numbers. For a repair, also the failed checks and their evidence | `implement`, then `run-task-checks` for that task | One commit for each task that passes | B                |
+| B Gate        | The committed work                                 | `run-task-checks` for all tasks             | Pass, or the failed task numbers   | Pass: C. Fail: A        |
+| C Review      | The pull request change set and the requirements   | `review`                                    | Findings, or none                  | Findings: D. None: report |
+| D Review fix  | Critical, High and Medium findings                 | Fixes the findings only                     | One commit                         | B, always               |
+
+### Station A: task loop
+
+1. The controller starts an implementer for the next task number, in the order of the dependencies.
 2. The implementer builds it, runs the task's own tests, and hands over to the controller.
 3. The controller starts a fresh verifier with the checks of this task only.
 4. If a check fails, the controller gives the failed check and its evidence to an implementer. Then a fresh verifier runs all checks of the task again.
 5. If all checks pass, the controller commits the task and starts the next one.
 
-The limit is 2 fix rounds for each task. If the task still fails, its status is `blocked` and the run stops with a report. Later tasks can depend on it.
+The first time, the input is all task numbers. After a failure at the gate, it is only the failed ones. The check ID gives the number: if `C3.1` fails, the input is T3.
 
-| Result     | Controller                                                                        |
-| ---------- | --------------------------------------------------------------------------------- |
-| `UNKNOWN`  | Starts the verifier one more time. If it stays `UNKNOWN`, the run stops            |
-| `PENDING-OPERATOR` | Continues. The final verdict is `INCOMPLETE`                              |
+For a repair, the implementer also gets the diff since the task passed, because the cause can be in another task or in a review fix. It must not undo that work to make the check pass.
 
-**End of loop 1.** After the last task, a fresh verifier runs all checks one time. This finds a later task that broke an earlier one. If a check fails, the controller sends it to an implementer for a fix, and a fresh verifier runs all checks again. The controller commits the fix when all checks pass. The limit is 2 fix rounds.
+### Station B: gate
 
-### Loop 2: review of the full branch
+A fresh verifier runs **all** checks. Only a full pass opens the review. The gate does not repair anything: it sends the failed task numbers to station A.
 
-Loop 1 proves that the work is correct. Loop 2 improves its quality, and must not break what loop 1 proved.
+### Station C: review
 
-1. `review` examines the full change set, with the review angles that it has today. If there is no Critical, High or Medium finding, the loop ends.
-2. The controller sends all Critical, High and Medium findings of this review to an implementer. Low findings go into the report. The implementer fixes them in one round.
-3. A fresh verifier runs **all** checks, not only the checks of the changed task. A fix can break any task.
-4. If a check fails, go back to step 2 with the failed check. If all checks pass, the controller commits the fix.
-5. `review` runs again. It examines the old findings and the new code of the fix.
+`review` examines the change set that the pull request will have: the branch against the default branch. It compares it with the requirements, and uses the review angles that it has today. After a review fix, it examines the old findings and the new code of the fix. Low findings go into the report.
 
-The limit is 2 fix rounds. A failed check in step 4 also uses a round. If findings or failed checks stay after that, the verdict is `FAIL`, and the report lists them.
+The run does not open the pull request. That step stays with the developer.
+
+### Station D: review fix
+
+An implementer fixes all findings of one review in one round, and the controller commits the fix. If this breaks a task, the gate finds it, and station A repairs the task. The review fix never repairs a task. A commit can thus have a failed check for a short time, but the review and the report never start from that state.
+
+### Limits
+
+| Limit                                      | Value | After that                                             |
+| ------------------------------------------ | ----- | ------------------------------------------------------ |
+| Fix rounds for one task in station A       | 2     | The task is `blocked`. The run stops with a report     |
+| Times in a row that the gate sends work back | 2   | The run stops with a report. A pass starts a new count |
+| Review fix rounds                          | 2     | Verdict `FAIL`. The report lists the findings          |
+
+| Result             | Controller                                                              |
+| ------------------ | ----------------------------------------------------------------------- |
+| `UNKNOWN`          | Starts the verifier one more time. If it stays `UNKNOWN`, the run stops |
+| `PENDING-OPERATOR` | Continues. The final verdict is `INCOMPLETE`                            |
 
 ### implement
 
@@ -268,7 +293,7 @@ Collaborative `/implement T<n>` does not change. Only autonomous runs change.
 
 ### run-task-checks (replaces `plan-qa` and `execute-qa`)
 
-It runs with no operator: in loop 1 for one task, at the end of loop 1 for the full list, and in loop 2 for the full list after each fix. A fresh subagent gets the approved checks, the other artifacts and the diff command. It does not get the implementer's reasoning.
+It runs with no operator: in station A for one task, and in station B for all tasks. A fresh subagent gets the approved checks, the other artifacts and the diff command. It does not get the implementer's reasoning.
 
 1. Read each check of the approved list. Do not add, remove, change or replace a check.
 2. Bind the steps to selectors and commands. Write the binding in the results file, not in the list.
@@ -288,7 +313,7 @@ An idea for a new check goes into the report as a suggestion. It does not change
 
 ### review
 
-A new `auto` argument skips the triage question. It runs each review check, except when the diff makes its "When to skip" rule true. It starts only after all checks ran and none failed. `requirement-coverage` reads the verification results as evidence. `test-coverage` always runs. The report lists each skip with its reason. Each check gets one rule: read only.
+A new `auto` argument skips the triage question. It runs each review check, except when the diff makes its "When to skip" rule true. It starts only after the gate passes. `requirement-coverage` reads the verification results as evidence. `test-coverage` always runs. The report lists each skip with its reason. Each check gets one rule: read only.
 
 ### report files (#50, #51)
 
@@ -296,7 +321,9 @@ Each review report name gets a timestamp, so a second round does not overwrite t
 
 ### fix
 
-Each finding gets `fix`, `won't-fix` (with a reason) or `defer`. A failed check gets a test first, when a test can observe it. The fixes use the task modes. A review finding gets an entry in a "Resolution" section of the review report. A `won't-fix` on a Critical or High finding does not change the verdict to PASS.
+In station A, a failed check gets a test first, when a test can observe it. Both stations use the task modes.
+
+In station D, each finding gets `fix`, `won't-fix` (with a reason) or `defer`. It also gets an entry in a "Resolution" section of the review report. A `won't-fix` on a Critical or High finding does not change the verdict to PASS.
 
 ### report
 
@@ -374,7 +401,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | The app or env fails during `run-task-checks` | Status `INCOMPLETE` with the reason. Never PASS  |
 | A review check returns nothing       | Retry one time, then `INCOMPLETE` (current rule) |
 | The agent edits a criterion or a check | `chain.sh check` stops the run                   |
-| Round 2 of a loop still has findings | Stop. The report lists them. Verdict FAIL        |
+| A limit in section 7 is reached      | Stop. The report lists the open problems. The verdict is never PASS |
 
 ## 11. Out of scope
 
