@@ -51,6 +51,10 @@ Each step has its own session and commits. Each session starts with a short plan
 
 The work has four interactive phases and two autonomous loops. The developer controls the four phases. One approval at the end of Phase 4 starts the loops.
 
+![Overview of the flow](ARCH-57-overview.svg)
+
+The detailed diagram is [ARCH-57-flow.svg](ARCH-57-flow.svg).
+
 ```
  INTERACTIVE, with the developer
 

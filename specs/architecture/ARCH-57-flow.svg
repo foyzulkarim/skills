@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 1290" width="1180" height="1290" font-family="Helvetica,Arial,sans-serif" role="img" aria-label="Four interactive phases and four autonomous stations of issue 57"><defs><marker id="n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#374151"/></marker><marker id="bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#b91c1c"/></marker><marker id="ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#15803d"/></marker><marker id="in" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#6d28d9"/></marker></defs><rect x="0" y="0" width="1180" height="1290" rx="0" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+<text x="40" y="38" font-size="22" fill="#1f2937" text-anchor="start" font-weight="700">Issue #57: from requirements to a verified pull request</text>
+<rect x="24" y="58" width="1132" height="420" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="44" y="84" font-size="14" fill="#1d4ed8" text-anchor="start" font-weight="700">INTERACTIVE: you and the agent</text>
+<rect x="40" y="170" width="220" height="150" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="54" y="198" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">1  Requirements</text>
+<text x="54" y="224" font-size="13" fill="#1f2937" text-anchor="start">What must be true, and why?</text>
+<text x="54" y="256" font-size="11" fill="#4b5563" text-anchor="start">Skill</text>
+<text x="54" y="272" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">plan-requirements</text>
+<text x="54" y="294" font-size="11" fill="#4b5563" text-anchor="start">Gives</text>
+<text x="54" y="310" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">R1, R1.1</text>
+<rect x="330" y="170" width="220" height="150" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="344" y="198" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">2  Architecture</text>
+<text x="344" y="224" font-size="13" fill="#1f2937" text-anchor="start">Where does it go, and how?</text>
+<text x="344" y="256" font-size="11" fill="#4b5563" text-anchor="start">Skill</text>
+<text x="344" y="272" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">plan-architecture</text>
+<text x="344" y="294" font-size="11" fill="#4b5563" text-anchor="start">Gives</text>
+<text x="344" y="310" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">Footprint, A1</text>
+<rect x="620" y="170" width="220" height="150" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="634" y="198" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">3  Tasks</text>
+<text x="634" y="224" font-size="13" fill="#1f2937" text-anchor="start">What changes in the code?</text>
+<text x="634" y="256" font-size="11" fill="#4b5563" text-anchor="start">Skill</text>
+<text x="634" y="272" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">generate-tasks</text>
+<text x="634" y="294" font-size="11" fill="#4b5563" text-anchor="start">Gives</text>
+<text x="634" y="310" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">T3</text>
+<rect x="910" y="170" width="220" height="150" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="924" y="198" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">4  Task checks</text>
+<text x="924" y="224" font-size="13" fill="#1f2937" text-anchor="start">How do we prove the task?</text>
+<text x="924" y="256" font-size="11" fill="#4b5563" text-anchor="start">Skill</text>
+<text x="924" y="272" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">generate-task-checks</text>
+<text x="924" y="294" font-size="11" fill="#4b5563" text-anchor="start">Gives</text>
+<text x="924" y="310" font-size="12.5" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">C3.1</text>
+<polyline points="260,245 328,245" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="550,245 618,245" fill="none" stroke="#6d28d9" stroke-width="2" marker-end="url(#in)" stroke-dasharray="6 4"/>
+<text x="584" y="236" font-size="12" fill="#6d28d9" text-anchor="middle">structure</text>
+<polyline points="840,245 908,245" fill="none" stroke="#6d28d9" stroke-width="2" marker-end="url(#in)" stroke-dasharray="6 4"/>
+<text x="874" y="236" font-size="12" fill="#6d28d9" text-anchor="middle">number</text>
+<polyline points="190,170 190,142 730,142 730,168" fill="none" stroke="#6d28d9" stroke-width="2" marker-end="url(#in)" stroke-dasharray="6 4"/>
+<text x="460" y="136" font-size="12" fill="#6d28d9" text-anchor="middle">purpose of the task</text>
+<polyline points="110,170 110,108 1020,108 1020,168" fill="none" stroke="#6d28d9" stroke-width="2" marker-end="url(#in)" stroke-dasharray="6 4"/>
+<text x="640" y="102" font-size="12" fill="#6d28d9" text-anchor="middle">criteria that the check must prove</text>
+<polyline points="1020,320 1020,378" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#n)"/>
+<rect x="910" y="380" width="220" height="74" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="1020" y="408" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="700">Plan challenge</text>
+<text x="1020" y="430" font-size="12.5" fill="#1f2937" text-anchor="middle">Which wrong code would pass?</text>
+<polyline points="910,417 842,417" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#n)"/>
+<rect x="620" y="380" width="220" height="74" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
+<text x="730" y="411" font-size="17" fill="#92400e" text-anchor="middle" font-weight="700">YOU APPROVE</text>
+<text x="730" y="433" font-size="12.5" fill="#1f2937" text-anchor="middle">the checks are then frozen</text>
+<text x="44" y="400" font-size="13" fill="#1f2937" text-anchor="start" font-weight="700">A link is missing?</text>
+<text x="44" y="420" font-size="12.5" fill="#1f2937" text-anchor="start">Go back to the phase that has</text>
+<text x="44" y="437" font-size="12.5" fill="#1f2937" text-anchor="start">the gap. No weak checks.</text>
+<rect x="24" y="498" width="1132" height="762" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="44" y="524" font-size="14" fill="#15803d" text-anchor="start" font-weight="700">AUTONOMOUS: agents only</text>
+<polyline points="620,417 300,417 300,568" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#n)"/>
+<text x="308" y="556" font-size="12.5" fill="#1f2937" text-anchor="start">all task numbers</text>
+<rect x="60" y="570" width="470" height="220" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="76" y="598" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">A  Task loop</text>
+<text x="76" y="617" font-size="12.5" fill="#4b5563" text-anchor="start">one task at a time</text>
+<rect x="80" y="640" width="120" height="58" rx="10" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+<text x="140.0" y="665" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="700">implement</text>
+<text x="140.0" y="684" font-size="12" fill="#4b5563" text-anchor="middle">the task</text>
+<rect x="240" y="640" width="140" height="58" rx="10" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+<text x="310.0" y="665" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="700">run-task-checks</text>
+<text x="310.0" y="684" font-size="12" fill="#4b5563" text-anchor="middle">this task only</text>
+<rect x="420" y="640" width="92" height="58" rx="10" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+<text x="466.0" y="665" font-size="12.5" fill="#1f2937" text-anchor="middle" font-weight="700">commit</text>
+<text x="466.0" y="684" font-size="12" fill="#4b5563" text-anchor="middle">next task</text>
+<polyline points="200,669 238,669" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="380,669 418,669" fill="none" stroke="#15803d" stroke-width="2" marker-end="url(#ok)"/>
+<text x="399" y="660" font-size="11.5" fill="#15803d" text-anchor="middle">pass</text>
+<polyline points="310,698 310,738 140,738 140,700" fill="none" stroke="#b91c1c" stroke-width="2" marker-end="url(#bad)"/>
+<text x="225" y="757" font-size="12.5" fill="#b91c1c" text-anchor="middle">fail: fix, max 2 rounds</text>
+<rect x="690" y="600" width="400" height="150" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="3"/>
+<text x="706" y="629" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">B  Gate</text>
+<text x="706" y="655" font-size="13" fill="#1f2937" text-anchor="start" font-family="Menlo,Consolas,monospace">run-task-checks: ALL tasks</text>
+<text x="706" y="682" font-size="13" fill="#1f2937" text-anchor="start">Finds a task that a later change broke.</text>
+<text x="706" y="703" font-size="13" fill="#1f2937" text-anchor="start">It repairs nothing. Only a full pass opens the review.</text>
+<polyline points="530,675 688,675" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#n)"/>
+<text x="609" y="666" font-size="12.5" fill="#1f2937" text-anchor="middle">all tasks done</text>
+<polyline points="890,600 890,538 470,538 470,568" fill="none" stroke="#b91c1c" stroke-width="2" marker-end="url(#bad)"/>
+<text x="680" y="530" font-size="12.5" fill="#b91c1c" text-anchor="middle">fail: only the failed task numbers (C3.1 fails, so T3)</text>
+<polyline points="960,750 960,908" fill="none" stroke="#15803d" stroke-width="2" marker-end="url(#ok)"/>
+<text x="970" y="835" font-size="13" fill="#15803d" text-anchor="start" font-weight="700">pass</text>
+<rect x="690" y="910" width="400" height="130" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="706" y="939" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">C  Review</text>
+<text x="706" y="966" font-size="13" fill="#1f2937" text-anchor="start">The pull request changes, compared with</text>
+<text x="706" y="985" font-size="13" fill="#1f2937" text-anchor="start">the requirements and the review angles.</text>
+<text x="706" y="1012" font-size="13" fill="#1f2937" text-anchor="start">After a fix: also the new code of the fix.</text>
+<polyline points="690,975 442,975" fill="none" stroke="#b91c1c" stroke-width="2" marker-end="url(#bad)"/>
+<text x="566" y="948" font-size="12.5" fill="#b91c1c" text-anchor="middle">findings: Critical,</text>
+<text x="566" y="964" font-size="12.5" fill="#b91c1c" text-anchor="middle">High, Medium</text>
+<rect x="60" y="910" width="380" height="130" rx="10" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="76" y="939" font-size="17" fill="#1f2937" text-anchor="start" font-weight="700">D  Review fix</text>
+<text x="76" y="966" font-size="13" fill="#1f2937" text-anchor="start">Fixes the findings only, then commits.</text>
+<text x="76" y="985" font-size="13" fill="#1f2937" text-anchor="start">If this breaks a task, the gate finds it,</text>
+<text x="76" y="1004" font-size="13" fill="#1f2937" text-anchor="start">and station A repairs that task.</text>
+<polyline points="350,910 350,850 760,850 760,752" fill="none" stroke="#374151" stroke-width="2" marker-end="url(#n)"/>
+<text x="555" y="841" font-size="12.5" fill="#1f2937" text-anchor="middle">always back to the gate</text>
+<polyline points="890,1040 890,1108" fill="none" stroke="#15803d" stroke-width="2" marker-end="url(#ok)"/>
+<text x="900" y="1080" font-size="13" fill="#15803d" text-anchor="start" font-weight="700">no findings to fix</text>
+<rect x="690" y="1110" width="400" height="120" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
+<text x="706" y="1139" font-size="17" fill="#92400e" text-anchor="start" font-weight="700">Report, then YOU</text>
+<text x="706" y="1166" font-size="13" fill="#1f2937" text-anchor="start">Read the verdict and do the operator steps.</text>
+<text x="706" y="1187" font-size="13" fill="#1f2937" text-anchor="start">You open the pull request and merge it.</text>
+<text x="706" y="1208" font-size="13" fill="#1f2937" text-anchor="start">The run never pushes.</text>
+<rect x="60" y="1090" width="540" height="140" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="76" y="1115" font-size="14" fill="#1f2937" text-anchor="start" font-weight="700">When the run stops with a report</text>
+<text x="76" y="1140" font-size="13" fill="#1f2937" text-anchor="start">•  A: a task still fails after 2 fix rounds</text>
+<text x="76" y="1162" font-size="13" fill="#1f2937" text-anchor="start">•  B: the gate sent work back 2 times in a row, and fails again</text>
+<text x="76" y="1184" font-size="13" fill="#1f2937" text-anchor="start">•  C and D: findings stay after 2 review fix rounds (verdict FAIL)</text>
+<text x="76" y="1206" font-size="13" fill="#1f2937" text-anchor="start">•  A or B: a check stays UNKNOWN after a second try</text>
+<line x1="700" y1="34" x2="726" y2="34" stroke="#6d28d9" stroke-width="2.5" stroke-dasharray="6 4"/>
+<text x="732" y="38" font-size="12.5" fill="#1f2937" text-anchor="start">inherits</text>
+<line x1="805" y1="34" x2="831" y2="34" stroke="#15803d" stroke-width="2.5" stroke-dasharray="0"/>
+<text x="837" y="38" font-size="12.5" fill="#1f2937" text-anchor="start">pass</text>
+<line x1="885" y1="34" x2="911" y2="34" stroke="#b91c1c" stroke-width="2.5" stroke-dasharray="0"/>
+<text x="917" y="38" font-size="12.5" fill="#1f2937" text-anchor="start">fail or findings</text>
+<line x1="1035" y1="34" x2="1061" y2="34" stroke="#374151" stroke-width="2.5" stroke-dasharray="0"/>
+<text x="1067" y="38" font-size="12.5" fill="#1f2937" text-anchor="start">next</text></svg>
