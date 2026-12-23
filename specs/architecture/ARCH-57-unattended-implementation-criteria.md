@@ -273,13 +273,13 @@ At your approval, `challenge-plan` writes the approval date and the plan hash in
 
 ## 5. Protection of the plan
 
-**Plan hash.** The hash covers REQ, ARCH, TASKS and the task checks, as they are at your approval. `chain.sh approve` calculates it again. If it is different, the plan changed after your approval, and the run does not start.
+**Plan hash.** The hash covers REQ, ARCH, TASKS and the QA file, as they are at your approval. `chain.sh approve` calculates it again. If it is different, the plan changed after your approval, and the run does not start.
 
 **Approval commit.** `chain.sh approve` then commits the plan files as `chore(<N>): approve plan`. Only the plan files can be uncommitted at that time. The script compares the current files with that commit at each station change. It detects an edit and stops the run with the verdict `FAIL`. The report names the file. You restore the file, and run `/build-feature` again. Section 6 has the harness rules that also block the edit.
 
 | Frozen | Can change |
 | ------ | ---------- |
-| REQ, ARCH, task checks | — |
+| REQ, ARCH, the QA file | — |
 | TASKS | `Status`, `Blocked`, `### Evidence`, `## Decisions` |
 | A frozen binding | Only the verifier, with a reason and a new audit |
 | Tests and fixtures that existed at the approval commit | A change is permitted, and the report lists it. The `test-coverage` review check reads each one |
@@ -474,7 +474,7 @@ The run does not open the pull request. That step stays with the developer.
 
 ### Station D: review fix
 
-An implementer fixes all findings of one review in one round, runs the suite, and commits the fix. If the fix breaks a task, the gate finds it, and station A repairs the task. The review fix never repairs a task. A commit can thus have a failed check for a short time, but the review never starts from that state.
+An implementer fixes all blocking findings of one review in one round, runs the suite, and commits the fix. If the fix breaks a task, the gate finds it, and station A repairs the task. The review fix never repairs a task. A commit can thus have a failed check for a short time, but the review never starts from that state.
 
 Each finding gets `fix`, `won't-fix` (with a reason) or `defer`, and an entry in the "Resolution" section of the review report. A round with no code change still counts as a round. A `won't-fix` or a `defer` on a Critical, High or Medium finding keeps the finding open. The verdict is then `FAIL`, and you decide after the run.
 
@@ -544,13 +544,13 @@ It replaces `plan-qa` and `execute-qa`. A fresh verifier runs it with no operato
 
 1. Read each check of the approved list. Do not add, remove, change or replace a check.
 2. Write the binding of each row in `specs/qa/QA-BINDINGS-<N>-<slug>.md`. `docs/criterion-format.md` ("Bindings") has the format and the binding rules.
-3. Run the binding on the candidate commit. Run the negative control of a row at its first `PASS`.
+3. Run the binding on the candidate commit. Run the negative control of a row at its first `PASS`. A control that does not fail rejects the binding, in the same way as the audit.
 
 Judged rows have no negative control in 8.0.0. The `Fail if` example of the pass rule calibrates the judge.
 
 A `ui` case asserts `console-errors`, for one case at a time. The test setup for `console.error` stays in the consumer project.
 
-**Audit.** A fresh agent reads the approved check and its binding. It answers: "Which wrong code would pass this binding?" It also checks the binding rules. A negative control that does not fail also rejects the binding. A rejected binding goes back to the verifier one time. After a second rejection, the row is `UNKNOWN`, plan.
+**Audit.** A fresh agent reads the approved check and its binding. It answers: "Which wrong code would pass this binding?" It also checks the binding rules. A rejected binding goes back to the verifier one time. After a second rejection, the row is `UNKNOWN`, plan.
 
 **Run (stations A and B).**
 

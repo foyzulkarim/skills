@@ -31,7 +31,7 @@ Three layers are frozen, each at its own time:
 | Layer | Content | Frozen by |
 | ----- | ------- | --------- |
 | WHAT  | Criteria and task checks | The plan hash at approval |
-| HOW   | Bindings | Its audit |
+| HOW   | Bindings | The audit of the binding |
 | PROOF | Results | The commit ID in each result |
 
 Strict rules:
@@ -261,7 +261,7 @@ The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag,
 2. Write one assertion for each property of the `Expected` line. "The error is visible below the field" needs the correct element, its visibility and its text.
 3. Use the exact values of the `Expected` line.
 4. Give each `assert` row a negative control. Break the behavior in a temporary worktree of the commit under test: the assertion must fail there. When that is not practical, use an input or a state that must fail.
-5. Record the baseline pass and the control failure. A control that fails for another reason is not valid, and the row is `UNKNOWN`.
+5. Run the control at the first `PASS` of the row. Record the baseline pass and the control failure. A control that does not fail rejects the binding: it goes back to the verifier one time, with a new audit. After a second rejection, the row is `UNKNOWN`, plan. A control that fails for another reason is not valid, and the row is `UNKNOWN`, environment.
 6. `judge` and `judge-visual` rows have no negative control. Their steps collect the evidence, and the pass rule is the assertion.
 7. Do not change a binding after its audit. If it no longer resolves, only the verifier can write it again, with a reason and a new audit.
 
@@ -284,9 +284,9 @@ A result is valid only for the commit in its section header. With a second repos
 | Status             | Meaning                                                  | Effect on the run       |
 | ------------------ | -------------------------------------------------------- | ----------------------- |
 | `PASS`             | The evidence meets the criterion                         | —                       |
-| `FAIL`             | The evidence does not meet it. No "minor" exception      | `FAIL`                  |
+| `FAIL`             | The evidence does not meet it. No "minor" exception      | A repair. `FAIL` if the row is still open at the end |
 | `UNKNOWN`          | The environment failed, or the check cannot run as written. Write which of the two | `INCOMPLETE` |
-| `PENDING-OPERATOR` | The step needs the developer. Each step after it in the check has the same status | `INCOMPLETE` |
+| `PENDING-OPERATOR` | The step needs the developer. Each `Expected` line that needs the step has this status | `INCOMPLETE` |
 
 A `FAIL` row goes to a repair first. A `FAIL` row that is still open at the end makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder.
 
