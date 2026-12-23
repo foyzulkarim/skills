@@ -29,7 +29,7 @@ This table is a judgment, not a measurement.
 
 | #   | Cause                                                | Evidence                                                                     | Answer in the architecture                           |
 | --- | ---------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------- |
-| 1   | The author of the code chose its own mutation checks | It ran 29. The review still found 2 untested lines                           | `verify-criteria` chooses them                       |
+| 1   | The author of the code chose its own mutation checks | It ran 29. The review still found 2 untested lines                           | `run-task-checks` chooses them                       |
 | 2   | A test existed but was weak                          | An edge case test asserted only that the last step works                     | One row for each result, plan challenge              |
 | 3   | A criterion became a weaker proxy                    | "No sample content in the product" became a search for 2 fixed names         | Plan challenge: "Which wrong code would pass?"       |
 | 4   | No quality pass during implementation                | 4 duplication or double-read findings                                        | The review quality check, then the fix loop          |
