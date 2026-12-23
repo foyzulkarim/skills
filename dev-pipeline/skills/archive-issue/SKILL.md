@@ -91,11 +91,16 @@ archive" while files for `<N>` remain unmatched under `specs/`:
 | `specs/requirements/REQ-<N>-*.md` | glob first; if it misses, grep `specs/requirements/*.md` for a `> **Issue:** #<N>` row (covers artifacts written before the naming contract landed); if still nothing, check for an un-prefixed `REQ-<slug>.md` whose slug matches a `{type}/<N>/{slug}` branch found in `git for-each-ref --format='%(refname:short)' refs/heads refs/remotes`, or — when that branch was already deleted, the usual case for an old issue — the slugified issue title from Step G1 |
 | `specs/architecture/ARCH-<N>-*.md` | same three-tier fallback as REQ |
 | `specs/tasks/TASKS-<N>-*.md` | same three-tier fallback as REQ (the TASKS file shares the `<N>-<slug>` stem with ARCH; ARCH's `> **Tasks:**` header row names it explicitly when present) |
-| `specs/reviews/CODE-REVIEW-PIPELINE-<N>-*.md` | glob — the filename already carries `<N>` because it derives from the ARCH filename (`review/SKILL.md`'s pipeline-mode save step) |
+| `specs/reviews/CODE-REVIEW-PIPELINE-<N>-*.md` | glob — the filename already carries `<N>` because it derives from the ARCH filename (`review/SKILL.md`, "Save the report"), with a timestamp at the end: `CODE-REVIEW-PIPELINE-<N>-<slug>-<YYYY-MM-DD-HHMM>.md`. A report from before 8.0.0 has no timestamp; the glob finds it too |
 | `specs/reviews/CODE-REVIEW-{PR,BRANCH,STAGED,DIFF}-*.md` | read **every** file's `Target` row (`review/report-template.md:8`) and match it to issue `<N>` — never by assuming a PR number equals the issue number, and never by directory. Branch-mode: `Target` is a branch name — match if it is `{type}/<N>/{slug}`. PR-mode: `Target` is a PR URL — resolve its head branch (`gh pr view <PR#> --json headRefName`) and match that the same way. Staged/diff-mode reports carry no branch reference and can only be attributed if the report content otherwise names issue `<N>` explicitly |
+| `specs/reviews/RUN-<N>-*.md` | glob — the report of an unattended `/build-feature` run, `RUN-<N>-<slug>-<run ID>.md` |
+| `specs/reviews/RUN-<N>-*.state.json` | glob — the state record of the unattended runs. Archive it with the reports |
 | `specs/qa/QA-<N>-*.md` | same three-tier fallback as REQ (glob → `> **Issue:** #<N>` header row → slug match). A `QA-PR-<number>.md` fallback (general-mode plan with no issue) attributes like a PR-mode review report: resolve the PR's head branch via `gh pr view <number> --json headRefName` and match `{type}/<N>/{slug}` |
 | `specs/qa/QA-RESULTS-<N>-*.md` | shares its plan's stem with a `RESULTS` infix (`QA-21-billing.md` → `QA-RESULTS-21-billing.md`) — attribute it exactly as its plan resolved; a results file whose plan is unattributed stays unattributed too |
 | `specs/qa/QA-BINDINGS-<N>-*.md` | shares the stem of its task checks with a `BINDINGS` infix (`QA-21-billing.md` → `QA-BINDINGS-21-billing.md`) — attribute it exactly as that file resolved |
+
+An issue can have more than one report of one mode, because each review and each run writes a new
+file. Archive each one.
 
 Most issues (bugs, chores, small enhancements) never had a REQ/ARCH/review doc — only archive
 what actually exists. Don't invent placeholder pages for missing docs, and don't rename
@@ -109,8 +114,8 @@ your report with a prominent unresolved block:
 
 ```
 ⚠  2 file(s) under specs/ could not be attributed to issue #35 and were NOT archived:
-     specs/reviews/CODE-REVIEW-PR-41.md   — Target row absent
-     specs/reviews/CODE-REVIEW-BRANCH-x.md — Target 'feat/12/other' ≠ issue #35
+     specs/reviews/CODE-REVIEW-PR-41-2026-11-06-0942.md   — Target row absent
+     specs/reviews/CODE-REVIEW-BRANCH-x-2026-11-06-0942.md — Target 'feat/12/other' ≠ issue #35
    These remain in the repo. Attribute them manually or re-run after fixing the Target row.
 ```
 
@@ -133,14 +138,18 @@ wrote.
 
 Below the metadata line: a paragraph of what shipped (pull from the issue body's Summary —
 don't re-derive it), a bullet list linking each sub-page that exists, and a one-line Outcome
-pulled from the acceptance criteria or review verdict.
+pulled from the acceptance criteria or review verdict. With more than one review report, use the
+verdict of the newest one, and put the date and time of each report in its link label.
 
-**Link sub-pages by bare basename, never full path.** Write `[Label](CODE-REVIEW-PR-63)`, not
-`[Label](issue-NNN/CODE-REVIEW-PR-63.md)` — even though the file lives at
-`issue-NNN/CODE-REVIEW-PR-63.md`. GitHub's wiki renders a `.md`-suffixed link as a raw-file
+**Link sub-pages by bare basename, never full path.** Write `[Label](CODE-REVIEW-PR-63-2026-11-06-0942)`,
+not `[Label](issue-NNN/CODE-REVIEW-PR-63-2026-11-06-0942.md)` — even though the file lives at
+`issue-NNN/CODE-REVIEW-PR-63-2026-11-06-0942.md`. GitHub's wiki renders a `.md`-suffixed link as a raw-file
 link instead of a wiki-page link, which silently breaks navigation. Drop both the `issue-NNN/`
 directory prefix and the `.md` extension; the directory nesting is only for organizing the
 wiki's git tree.
+
+The state record is the exception: a `.json` file is not a wiki page. Link it as a raw file, with
+its path and extension: `[State record](issue-NNN/RUN-63-billing.state.json)`.
 
 ### Step G4 — Write the sub-pages
 
@@ -148,7 +157,7 @@ Carry the context/REQ/ARCH/TASKS/review/QA content over largely as-is — these 
 docs; don't rewrite them, just relocate them into `.wiki/issue-NNN/` **under their original
 filenames** and drop anything that's now stale (e.g. a REQ doc's "next step: run
 `/plan-architecture`" footer no longer applies once archived). Only for documents that
-actually exist — never invent a placeholder, never rename one that does exist.
+actually exist — never invent a placeholder, never rename one that does exist. Copy the state record (`.state.json`) unchanged.
 
 `specs/context/<N>.md` is archived too, as `issue-NNN/<N>.md`: its `## Notes` section can hold
 the developer's own notes. Step G7 deletes only the files that have a sub-page here.
@@ -201,7 +210,7 @@ Only after Step G6's push check passed:
 
 1. **Show the delete list** — each source path and its wiki page (source path → wiki page):
    `specs/context/<N>.md`, whichever of `specs/requirements/`/`specs/architecture/`/`specs/tasks/`/`specs/qa/`
-   were mirrored, and every review report Step G2 successfully attributed — **excluding**
+   were mirrored, and every review report, run report and state record Step G2 successfully attributed — **excluding**
    anything named in the unresolved block, and any file with no sub-page from Step G4.
 2. **Ask:** "Delete these N files from the main repo?" On "no", stop with no change. Say that
    the wiki is pushed and the sources stay in `specs/`.
@@ -276,6 +285,11 @@ Also filter out housekeeping files that stay in the repo: any `README.md` (at
 any depth), `CLAUDE.md`, `LICENSE`, `LICENSE.md`, and anything under
 `.claude/`, `node_modules/`, `dist/`.
 
+The scan does not find the state record of an unattended run
+(`specs/reviews/RUN-*.state.json`): it is JSON, and Confluence gets only documents
+and images. It is not archived and stays on the branch. If one exists, name it to
+the developer in the list of candidates as "not archived".
+
 Resolve each candidate to its canonical path, including symlinks. Require a regular file inside the canonical repository root.
 For Markdown image references, resolve relative paths against the Markdown file's directory.
 Include each eligible referenced image as a separate candidate. References alone never authorize deletion of existing tracked assets.
@@ -341,7 +355,8 @@ Capture **both** the numeric space id and the space **key** —
 
 - **Title collision:** derive all titles first (from `# H1`, or the filename
   stripped and title-cased). If two selected files map to the same title,
-  append a parenthetical from the file path (e.g. `My Doc (docs/v2)`).
+  append a parenthetical from the file path (e.g. `My Doc (docs/v2)`). If the
+  files are in one folder, as two review reports are, use the file name.
 - **Idempotency:** for each title, check whether a page with that title already
   exists under the target parent:
   ```bash
