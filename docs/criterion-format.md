@@ -2,7 +2,7 @@
 
 A criterion is one observable result that must be true when the work is done. Phase 1 writes the criteria, and Phase 4 writes the task checks from them. Phase 5 challenges the plan, and the developer approves the list there, before implementation. `run-task-checks` then binds each check to exact commands, and judges each task, and later the full work, against that list.
 
-This file is the maintainer reference for issue #57. It does not ship with the skills. Each skill template must contain the rules that it needs. The design is in `ARCH-57-unattended-implementation-criteria.md`, revision 9.
+This file is the maintainer reference for issue #57. It does not ship with the skills. Each skill template must contain the rules that it needs. The design is in `ARCH-57-unattended-implementation-criteria.md`.
 
 ## Where each part goes
 
@@ -31,7 +31,7 @@ Three layers are frozen, each at its own time:
 | Layer | Content | Frozen by |
 | ----- | ------- | --------- |
 | WHAT  | Criteria and task checks | The plan hash at approval |
-| HOW   | Bindings | The first audited `PASS` of the task |
+| HOW   | Bindings | Its audit |
 | PROOF | Results | The commit ID in each result |
 
 Strict rules:
@@ -288,7 +288,7 @@ A result is valid only for the commit in its section header. With a second repos
 | `UNKNOWN`          | The environment failed, or the check cannot run as written. Write which of the two | `INCOMPLETE` |
 | `PENDING-OPERATOR` | The step needs the developer. Each step after it in the check has the same status | `INCOMPLETE` |
 
-One `FAIL` makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder.
+A `FAIL` row goes to a repair first. A `FAIL` row that is still open at the end makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder.
 
 ## What the script checks
 
