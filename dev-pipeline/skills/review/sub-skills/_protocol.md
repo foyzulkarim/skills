@@ -17,7 +17,7 @@ The orchestrator gives you paths and commands, not file content. Read only what 
 
 ### Legacy ARCH (pre-5.0.0)
 
-ARCH docs from before 5.0.0 do not link a separate TASKS file — they embed task specs in an `# Tasks` section inside ARCH. The orchestrator detects this case and writes `TASKS embedded in ARCH`. Read the `# Tasks` section of ARCH as the TASKS content. You consume TASKS fields identically (Verification, Files Expected, Must NOT modify, Satisfies REQs, verification plan) regardless of source — the form is identical, only the path differs.
+ARCH docs from before 5.0.0 do not link a separate TASKS file — they embed task specs in an `# Tasks` section inside ARCH. The orchestrator detects this case and writes `TASKS embedded in ARCH`. Read the `# Tasks` section of ARCH as the TASKS content. You consume TASKS fields identically (Verification, Files Expected, Must NOT modify, Satisfies, verification plan) regardless of source — the form is identical, only the path differs.
 
 ## False Positive Mitigation
 

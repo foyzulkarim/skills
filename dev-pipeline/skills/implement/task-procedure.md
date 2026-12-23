@@ -14,7 +14,7 @@ Follow this file for one task, in order. The main agent reads it in a collaborat
 | Re-run | — | `Re-run:` the developer's answer and the files of the earlier attempt, or `none` |
 | Approved step | Explicit sign-off in the current conversation, if given | `Approved step:` the exact task ID and action, or `none` |
 
-ARCH is read-only context: its decisions, contracts, Change Footprint, Areas of Impact, and stress-test scenarios frame the task, but you never edit it. REQ holds the acceptance criteria the task verifies. **Legacy path:** when ARCH embeds a `# Tasks` section and has no TASKS file, `TASKS:` names the ARCH file; read "TASKS document" below as ARCH's embedded task section, which then holds the Status and the Evidence block.
+ARCH is read-only context: its decisions, contracts, Change Footprint, Areas of Impact, and stress-test scenarios frame the task, but you never edit it. REQ holds the criteria the task verifies: the rows of its `## Criteria` table that the task names in `Satisfies` (with no REQ, that table is in ARCH; a plan from before 8.0.0 has an "Acceptance Criterion" column in its place). A scenario or checklist item with a `_(verifies …)_` tag is a case: use the exact data of its `Input:` line in the test or the observation, and make the test assert the full result that the case states. **Legacy path:** when ARCH embeds a `# Tasks` section and has no TASKS file, `TASKS:` names the ARCH file; read "TASKS document" below as ARCH's embedded task section, which then holds the Status and the Evidence block.
 
 ## Shared Discipline (all modes, both settings)
 
