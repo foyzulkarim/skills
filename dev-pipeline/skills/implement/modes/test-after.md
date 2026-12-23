@@ -18,4 +18,4 @@ Repeat until every scenario in the task's Test Plan is implemented and covered.
 - Never accumulate more than one increment of untested code — "I'll test it all at the end" is the failure mode this loop exists to prevent.
 - If an increment turns out to be pure, contract-shaped logic, say so — it likely deserved `tdd`; extract it, write its test first, and note the mismatch for the developer.
 - Discovered behavior that the Test Plan doesn't cover gets a test anyway, flagged to the developer as an addition.
-- A refactor task is done only when the suite proves behavior is unchanged — new capability appearing during a refactor is scope drift; stop and discuss.
+- A refactor task is done only when the suite proves behavior is unchanged — new capability appearing during a refactor is scope drift; stop and discuss. In the unattended setting, that is `blocked`.
