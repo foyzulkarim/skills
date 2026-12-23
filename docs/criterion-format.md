@@ -46,7 +46,7 @@ Strict rules:
 
 ## Criteria table
 
-The heading is `## Criteria`. The table has these five columns, in this order.
+The heading is `## Criteria`. The table has these five columns, in this order. It replaces the "Acceptance Criterion" column of the requirement tables.
 
 | Column            | Content                                                                    |
 | ----------------- | -------------------------------------------------------------------------- |
@@ -61,7 +61,7 @@ The heading is `## Criteria`. The table has these five columns, in this order.
 1. Write one result in one row. "Returns 409 and names the field" is two rows.
 2. Give each source one or more rows.
 3. Name the exact element, value or message. "The status is red" is not sufficient if the page has two statuses. "Is rejected" is not sufficient if the result is status 409.
-4. Give each `R` source a negative row: a result that must not happen. If there is none, write `No negative row: <source ID> — <reason>` below the table.
+4. Give each `R` source a negative row: a result that must not happen. State it with `no`, `not`, `never` or `cannot`, because the script finds a negative row by these words. If there is none, write `No negative row: <source ID> — <reason>` below the table.
 5. Do not change, reuse or renumber an ID after approval.
 6. Write `\|` for a `|` in a cell.
 
@@ -145,7 +145,7 @@ A case is a test scenario or a checklist item in TASKS. It has three additions t
 3. Write the exact input that reaches the behavior. If two inputs reach two branches, write two cases.
 4. Write `Input: none` when the case has no input data.
 5. Never write a secret. Write the env name.
-6. Keep the current tags for a case that guards an ARCH risk, such as `_(guards ARCH backward-regression risk for <path>)_`. It needs no ID, no criterion and no `Input:` line when an automated test covers it: the gate runs the full suite. A guard that no test covers needs an architecture criterion and a check.
+6. Keep the current tags for a case that guards an ARCH risk, such as `_(guards ARCH backward-regression risk for <path>)_`. It needs no ID, no criterion and no `Input:` line when an automated test covers it: the gate runs the full suite. A guard that no test covers needs an architecture criterion and a check. A `verifies` tag names criterion IDs only, so a case for an ARCH forward stress-test uses `_(guards ARCH forward stress-test: <scenario>)_`.
 7. Do not reuse or renumber a case ID after approval.
 
 The tag `_(verifies REQ edge case)_` is replaced by the ID of the edge case row, such as `_(verifies E1.1)_`.
@@ -305,7 +305,7 @@ The result of an operator row is also valid only for its commit. A later code ch
 
 ## What the script checks
 
-`check-criteria.sh` is step 2 of issue #57. It is one Bash file with POSIX `awk`. `generate-tasks` runs it with `--tasks-only`, which omits the rules for task checks. `generate-task-checks` runs it with `--no-challenge-log`, which omits the two rules for the challenge log, because the log is still empty. `challenge-plan` runs it for all rules, before the approval. It must reject the plan and name the row or case when:
+`check-criteria.sh` is step 2 of issue #57. It is one Bash file with POSIX `awk`. Its one argument is the ARCH path. It finds the REQ and the TASKS file from the `Requirements source` and `Tasks` rows of the ARCH header, and the QA file from the stem of the ARCH file name. It prints one line for each failure, and its exit code is 1 when a rule fails. `generate-tasks` runs it with `--tasks-only`, which omits the rules for task checks. `generate-task-checks` runs it with `--no-challenge-log`, which omits the two rules for the challenge log, because the log is still empty. `challenge-plan` runs it for all rules, before the approval. It must reject the plan and name the row or case when:
 
 - there is no Criteria table, or its columns are different
 - an ID is duplicated, or does not match `^((R|N|E)[0-9]+\.[0-9]+|AC[0-9]+)$`
@@ -322,7 +322,7 @@ The result of an operator row is also valid only for its commit. A later code ch
 - a task depends on a task that does not exist, or the dependencies have a cycle
 - a criterion is in no task, or a task names an unknown criterion
 - a criterion that a task names has no case in that task
-- a tag names a criterion that its task does not name, or uses a range such as `R1.1–R1.3`
+- a tag names a criterion that its task does not name, uses a range such as `R1.1–R1.3`, or has a text that is not a criterion ID, such as `REQ edge case`
 - a case with a `verifies` tag has no ID, a duplicated ID, or an ID without its task number
 - a case with a `verifies` tag has no `Input:` line, or the line is empty
 
@@ -340,7 +340,7 @@ Not with `--tasks-only`:
 
 Not with `--tasks-only` or `--no-challenge-log`:
 
-- a row of the challenge log has no resolution
+- a row of the challenge log has no resolution, or a resolution that is not one of the four
 - an `R` or `N` source has no row in the challenge log
 
 The script checks form, not meaning. These checks need a reader:
