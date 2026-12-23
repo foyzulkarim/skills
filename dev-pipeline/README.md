@@ -41,6 +41,17 @@ Implementation uses `tdd` for test-first work, `test-after` for work verified af
 
 Review proposes checks for the developer to confirm. Pipeline review always checks task completion. If a required check repeatedly returns no usable report, the verdict is `INCOMPLETE`.
 
+### Task checks and plan challenge
+
+Run these two skills after Phase 3, each in a new session. They are Phases 4 and 5 of the seven-phase flow for unattended implementation. Manual `/implement` does not need them.
+
+| Skill | Output |
+|---|---|
+| [`/generate-task-checks`](./skills/generate-task-checks/SKILL.md) | Task checks in `specs/qa/QA-<N>-<slug>.md`: how an independent agent proves each task against the criteria |
+| [`/challenge-plan`](./skills/challenge-plan/SKILL.md) | The challenge log, the developer's approval and the plan hash, in the same file |
+
+Phases 3, 4 and 5 run `check-criteria.sh`, which checks the links between criteria, tasks, cases and task checks.
+
 ## Optional QA
 
 Run QA when the change has a running surface to verify. Choose whether to run QA before, alongside, or after review.
