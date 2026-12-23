@@ -56,7 +56,7 @@ Run from the repository root. The suites use disposable fixtures and stub extern
 ```bash
 bash tests/tracker-git.test.sh
 bash tests/check-criteria.test.sh
-node --test dev-pipeline/skills/execute-qa/qa.test.mjs
+node --test dev-pipeline/skills/run-task-checks/qa.test.mjs
 node --test dev-pipeline/skills/session-audit/test/audit.test.mjs
 bash dev-pipeline/skills/session-stats/test/dashboard.test.sh
 ```
