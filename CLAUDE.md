@@ -25,6 +25,7 @@ The repository uses Markdown, JSON, Bash, JavaScript, and one Python helper for 
 - Keep requirements and architecture in their own artifacts. Record implementation status and verification evidence in TASKS. Legacy ARCH files can still supply embedded tasks. [Implementation](dev-pipeline/skills/implement/SKILL.md#precondition-the-tasks-contract-must-be-resolvable) · [Task procedure](dev-pipeline/skills/implement/task-procedure.md)
 - Review dispatch sends each agent the diff command, the full changed-file list, and paths to applicable instructions and artifacts. Each check selects relevant files. Pipeline review requires task completion and retries required checks that return unusable reports. [Review dispatch](dev-pipeline/skills/review/SKILL.md#step-3-dispatch-selected-checks)
 - Run optional QA independently of review. `run-task-checks` binds each approved task check one time, has a fresh agent audit the binding, and runs it on a commit. With no specs, it writes a QA plan with the developer. The run has one lane. Browser steps use the bundled driver and clip helper. [Task check run](dev-pipeline/skills/run-task-checks/SKILL.md) · [QA plan](dev-pipeline/skills/run-task-checks/qa-plan.md)
+- `/build-feature` runs an approved plan unattended, in Claude Code only. `chain.sh` keeps the state record, decides each next station, and commits the record files. It never pushes. [Unattended run](dev-pipeline/skills/build-feature/SKILL.md)
 - Keep GitHub issue artifacts in the PR for archival from the default branch after merge and issue closure. For Jira, archive approved feature-branch artifacts to Confluence before merge. [Archival workflow](dev-pipeline/skills/archive-issue/SKILL.md)
 
 ### Bundled references
@@ -56,6 +57,7 @@ Run from the repository root. The suites use disposable fixtures and stub extern
 ```bash
 bash tests/tracker-git.test.sh
 bash tests/check-criteria.test.sh
+bash tests/chain.test.sh
 node --test dev-pipeline/skills/run-task-checks/qa.test.mjs
 node --test dev-pipeline/skills/session-audit/test/audit.test.mjs
 bash dev-pipeline/skills/session-stats/test/dashboard.test.sh

@@ -292,6 +292,8 @@ The audit agent answers one question for each binding: "Which wrong code would p
 | C3.1 / R1.1 | [command and output, or a path]  | PASS   |
 ```
 
+A section of station B starts with two rows, `build` and `suite`, for the build and the full test suite. `chain.sh` reads them.
+
 A result is valid only for the commit in its section header. With a second repository, the header has one commit for each repository, such as `commit 1a2b3c4 · api 5d6e7f8`. The `Bound at` line of a binding uses the same form. A section without `complete` is not a pass.
 
 | Status             | Meaning                                                  | Effect on the run       |

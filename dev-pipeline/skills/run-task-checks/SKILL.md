@@ -147,6 +147,7 @@ Read `{base_directory}/artifact-template.md` when you write the first result row
 | `PENDING-OPERATOR` | The `Expected` line has the `[operator]` mark, and the step needs the developer | The Operator mode |
 
 - Each run is a new section. Never change or remove an earlier section.
+- **Station B of a `/build-feature` run.** Before the first check, run the build and the full test suite, with the commands of `Suite` in "Verification Access". Save each output in `$QA_EVIDENCE/build.log` and `$QA_EVIDENCE/suite.log`. Write two rows first: `build` and `suite`, each with the command, the exit code and the path of the output, and `PASS` or `FAIL`. A failed build stops the run of the section: write no other row. A failed suite does not: run each check. In each other station and mode, do not run them.
 - The verifier writes the rows. Each judge writes the status of its row. `pending` is not a status: it is in the Status cell of a judged row only until its judge writes.
 - The completion word of a section is `complete` when each check of the run has its rows, and `stopped` when the run ended before that. In a `/build-feature` run, only `chain.sh record` writes it. In a `manual` section, the coordinator writes it. A `manual` section is not a pass of a `/build-feature` run.
 - An idea for a new check, or a weak check that an audit agent reports, is a suggestion in the run notes. It does not change a status.

@@ -52,6 +52,19 @@ Run these two skills after Phase 3, each in a new session. They are Phases 4 and
 
 Phases 3, 4 and 5 run `check-criteria.sh`, which checks the links between criteria, tasks, cases and task checks.
 
+### Unattended run
+
+After the approval of Phase 5, [`/build-feature`](./skills/build-feature/SKILL.md) runs the plan with no developer at the screen. It runs only in Claude Code.
+
+| Station | Work |
+|---|---|
+| A Task loop | Implement one task, commit, and run its task checks |
+| B Gate | The build, the full suite, and each binding again, on `HEAD` |
+| C Review | The review checks on the change set |
+| D Review fix | Fix the blocking findings, then the gate again |
+
+`chain.sh` keeps the state of the run and decides each next station. The run never pushes. It ends with one report and the verdict `PASS`, `FAIL` or `INCOMPLETE`. During the run, `.claude/settings.local.json` has deny rules for the plan files, a hook that blocks a push, and a Stop hook. To stop a run, interrupt it and run `bash <skill folder>/chain.sh enforce off`.
+
 ## Optional QA
 
 Run QA when the change has a running surface to verify. Choose whether to run QA before, alongside, or after review.
@@ -105,6 +118,8 @@ For `/move-to-worktree`, ensure Git ignores `.worktrees/` on the feature and def
 | Task checks, or a QA plan | `specs/qa/QA-<N>-<slug>.md` |
 | QA bindings | `specs/qa/QA-BINDINGS-<N>-<slug>.md` |
 | QA results | `specs/qa/QA-RESULTS-<N>-<slug>.md` |
+| State record of an unattended run | `specs/reviews/RUN-<N>-<slug>.state.json` |
+| Report of an unattended run | `specs/reviews/RUN-<N>-<slug>-<run ID>.md` |
 | Session audit | `~/.claude/audit-reports/<YYYY-MM-DDTHHMMSSZ>.md` |
 
 `<N>` is a GitHub issue number or Jira key. An `Issue:` header records `#123` for GitHub or `PROJ-42` for Jira. With no linked issue, omit `<N>-` from the filename. A PR-only QA plan can use `QA-PR-<number>.md`. QA bindings and QA results use the same suffix as their task checks or plan. A second code-quality report for the same branch adds `-2`, then `-3`, and so on.
@@ -118,7 +133,7 @@ For `/move-to-worktree`, ensure Git ignores `.worktrees/` on the feature and def
 | `gh` | GitHub intake and archival, PR review, and GitHub worktree cleanup |
 | `acli` and optional `python3` | Jira intake. Python converts Jira rich text to Markdown when available |
 | `twg` | Jira archival to Confluence |
-| `jq` | GitHub intake, session statistics, and checkout sync target aliases |
+| `jq` | GitHub intake, session statistics, checkout sync target aliases, and the unattended run |
 | Node.js | Task check runs, session audit, and Claude Code cost tracking |
 | Playwright and Chromium in the target project | Browser QA |
 | FFmpeg with `drawtext` and `libx264` | QA clips. macOS `say` provides optional narration |

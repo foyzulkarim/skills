@@ -29,7 +29,7 @@ _Environment problems and how to correct them, each `warning` of the driver, a `
 _Rules for the results._
 
 1. _**Section header.** The attempt ID, the station and the commit under test. With a second repository, one commit for each repository: `commit 1a2b3c4 · api 5d6e7f8`. When the run ends, the header gets ` · complete` or ` · stopped` at its end: `complete` when each check of the run has its rows, `stopped` when the run ended before that. In a `/build-feature` run, the station is `A`, `B` or `operator`, and only `chain.sh record` adds the word. With no controller, the station is `manual`, and the coordinator adds it. A section with no `complete` is not a pass._
-2. _**One row for each check and criterion,** in the order of the QA file: `C3.1 / R1.1`. An operator row keeps its `[operator]` mark._
+2. _**One row for each check and criterion,** in the order of the QA file: `C3.1 / R1.1`. An operator row keeps its `[operator]` mark. In station B, the first two rows are `build` and `suite`: the command, its exit code, and the path of its output._
 3. _**Evidence before status.** Write the command and its output, or the path of the screenshot. For a failed browser command, name the screenshot that the driver saved. Remove each secret._
 4. _**Judged rows.** The verifier writes the evidence, starting with `judged —`, and `pending` in the Status cell. The judge adds what it saw, and replaces `pending` with its status. A `judge-visual` row names the screenshot and its viewport. `pending` is not a status: no row keeps it when the run is complete._
 5. _**Negative control.** At the first `PASS` of an `assert` row, the evidence also has the control: the input or the change, and the result that failed._

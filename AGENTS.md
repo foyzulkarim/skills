@@ -14,6 +14,7 @@ Run the relevant suite from the repository root. There is no build or package-ma
 |---|---|
 | `bash tests/tracker-git.test.sh` | Commit and worktree guards, architecture search, tracker intake, and archival Git contracts |
 | `bash tests/check-criteria.test.sh` | Links between criteria, tasks, cases, task checks and the challenge log. The copies of `check-criteria.sh` are identical |
+| `bash tests/chain.test.sh` | State rules of an unattended run: stations, counters, verdicts, the push hook and the Stop hook |
 | `node --test dev-pipeline/skills/run-task-checks/qa.test.mjs` | QA browser driver and clips |
 | `node --test dev-pipeline/skills/session-audit/test/audit.test.mjs` | Session audit artifacts and cost rules |
 | `bash dev-pipeline/skills/session-stats/test/dashboard.test.sh` | Claude Code session dashboard |
