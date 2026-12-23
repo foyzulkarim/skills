@@ -5,7 +5,7 @@
 > **Phase:** 2 of 5 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. Revision 3 (Q13, Q14) and revisions 4 and 5 (Q10, Q15 to Q19: four phases, two loops, names) record the developer's design of 2026-12-23. No skill is changed yet.
+> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. Revision 3 (Q13, Q14) and revisions 4 to 6 (Q8, Q10, Q15 to Q20: four phases, two loops, names) record the developer's design of 2026-12-23. No skill is changed yet.
 
 All steps go on one branch, `feat/57/unattended-implementation-criteria`, and into one pull request. There are no child issues. This file has no `Tasks:` row.
 
@@ -32,6 +32,7 @@ All steps go on one branch, `feat/57/unattended-implementation-criteria`, and in
 | Q17 | Each task has 1 or more checks. No exception (revision 4) | Only tasks with visible behavior. The other tasks then have no judge |
 | Q18 | Loop 1 verifies each task. Loop 2 reviews the full change set (revision 4) | One verification after all tasks. Later tasks then build on a mistake |
 | Q19 | Quality has priority over token cost (revision 4) | Skip checks to save tokens. A late fix costs more than an early check |
+| Q20 | In loop 2, all checks run after each fix, before the next review (revision 6) | Only the checks of the changed task. A fix can break any task |
 
 ### Steps
 
@@ -70,9 +71,15 @@ The work has four interactive phases and two autonomous loops. The developer con
                              +----fail-----+
                                                       |
                                        all tasks done v
- 6 LOOP 2, all tasks:   full list check --> review --no findings--> report
-                             ^                 |
-                             +------ fix <-----+
+   END OF LOOP 1:       run all checks one time
+                                                      |
+                                                      v
+ 6 LOOP 2, full branch: review --no findings--> report
+                          ^  |
+                          |  +--findings--> fix --> run all checks --pass--+
+                          |                  ^             |               |
+                          |                  +----fail-----+               |
+                          +------------------------------------------------+
 ```
 
 ### The four phases
@@ -232,14 +239,19 @@ The limit is 2 fix rounds for each task. If the task still fails, its status is 
 | `UNKNOWN`  | Starts the verifier one more time. If it stays `UNKNOWN`, the run stops            |
 | `PENDING-OPERATOR` | Continues. The final verdict is `INCOMPLETE`                              |
 
-### Loop 2: the full change set
+**End of loop 1.** After the last task, a fresh verifier runs all checks one time. This finds a later task that broke an earlier one. If a check fails, the controller sends it to an implementer for a fix, and a fresh verifier runs all checks again. The controller commits the fix when all checks pass. The limit is 2 fix rounds.
 
-1. A fresh verifier runs the full list, for all tasks. This finds a later task that broke an earlier one.
-2. `review` examines the full change set, with the review angles that it has today.
-3. The controller sends the findings to an implementer for the fix, and commits it.
-4. The loop starts again: the full list, and then a review of the changed findings.
+### Loop 2: review of the full branch
 
-The limit is 2 fix rounds for the loop. A failed check in step 1 also uses a round. If findings stay after that, the verdict is `FAIL`, and the report lists them.
+Loop 1 proves that the work is correct. Loop 2 improves its quality, and must not break what loop 1 proved.
+
+1. `review` examines the full change set, with the review angles that it has today. If there is no Critical, High or Medium finding, the loop ends.
+2. The controller sends all Critical, High and Medium findings of this review to an implementer. Low findings go into the report. The implementer fixes them in one round.
+3. A fresh verifier runs **all** checks, not only the checks of the changed task. A fix can break any task.
+4. If a check fails, go back to step 2 with the failed check. If all checks pass, the controller commits the fix.
+5. `review` runs again. It examines the old findings and the new code of the fix.
+
+The limit is 2 fix rounds. A failed check in step 4 also uses a round. If findings or failed checks stay after that, the verdict is `FAIL`, and the report lists them.
 
 ### implement
 
@@ -256,7 +268,7 @@ Collaborative `/implement T<n>` does not change. Only autonomous runs change.
 
 ### run-task-checks (replaces `plan-qa` and `execute-qa`)
 
-It runs with no operator: in loop 1 for one task, and in loop 2 for the full list. A fresh subagent gets the approved checks, the other artifacts and the diff command. It does not get the implementer's reasoning.
+It runs with no operator: in loop 1 for one task, at the end of loop 1 for the full list, and in loop 2 for the full list after each fix. A fresh subagent gets the approved checks, the other artifacts and the diff command. It does not get the implementer's reasoning.
 
 1. Read each check of the approved list. Do not add, remove, change or replace a check.
 2. Bind the steps to selectors and commands. Write the binding in the results file, not in the list.
@@ -276,7 +288,7 @@ An idea for a new check goes into the report as a suggestion. It does not change
 
 ### review
 
-A new `auto` argument skips the triage question. It runs each review check, except when the diff makes its "When to skip" rule true. It starts only after the full list has no failed check. `requirement-coverage` reads the verification results as evidence. `test-coverage` always runs. The report lists each skip with its reason. Each check gets one rule: read only.
+A new `auto` argument skips the triage question. It runs each review check, except when the diff makes its "When to skip" rule true. It starts only after all checks ran and none failed. `requirement-coverage` reads the verification results as evidence. `test-coverage` always runs. The report lists each skip with its reason. Each check gets one rule: read only.
 
 ### report files (#50, #51)
 
