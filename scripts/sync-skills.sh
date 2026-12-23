@@ -330,7 +330,7 @@ case "$CMD" in
             name="$(basename "$dst")"
             # A skill that this repo removed or renamed must not come back.
             if [ ! -d "$REPO_SKILLS_DIR/$name" ]; then
-              echo "skipped  $name — not in this repo. To remove the target copy: nuke $name"
+              echo "skipped  $name — not in this repo. To remove the target copy: nuke --force $name"
               continue
             fi
             pull_one "$name" ;;

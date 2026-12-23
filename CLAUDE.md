@@ -82,7 +82,7 @@ Use [`scripts/sync-skills.sh`](scripts/sync-skills.sh) to test uncommitted chang
 | `scripts/sync-skills.sh --to <agent> push <skill>` | Resolve the alias and copy to its target |
 | `scripts/sync-skills.sh list-targets` | Show aliases and their resolved directories |
 
-Inspect the target before you overwrite or remove an existing skill. A regular `push` refreshes a marked target copy, even when its marker came from another checkout. A `pull` with no name skips a target copy whose skill is no longer in this checkout, and prints the `nuke` command for it. A regular `pull` or `nuke` checks that the marker points into this checkout. `push --force` and named `nuke --force` can overwrite or remove unmarked copies.
+Inspect the target before you overwrite or remove an existing skill. A regular `push` refreshes a marked target copy, even when its marker came from another checkout. A `pull` with no name skips a target copy whose skill is no longer in this checkout, and prints the `nuke --force` command for it. A regular `pull` or `nuke` checks that the marker points into this checkout. `push --force` and named `nuke --force` can overwrite or remove unmarked copies.
 
 The alias map is in [`scripts/sync-targets.json`](scripts/sync-targets.json). `--to` and `list-targets` require `jq`. Use `claude` for Claude Code or `agents` for the shared `~/.agents/skills/` directory. The `/sync-skills` skill wraps this script and requires the repository checkout.
 
