@@ -263,6 +263,10 @@ A binding is the exact method that proves one row. `run-task-checks` writes it t
 
 The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag, driver commands with relative URLs, and env names for secrets.
 
+The `Audit` field is `pending` until the audit agent writes `PASS, YYYY-MM-DD` or `REJECTED, YYYY-MM-DD — <reason>`. A result row counts only when its binding has `Audit: PASS`.
+
+The file starts with one `## Run setup` section: the Start command, the shell setup, the preconditions and the identities. They come from "Verification Access" in ARCH. The audit agent reads this section with each binding.
+
 ### Rules
 
 1. Observe the product: the running app, a command, or stored data. A test that the implementer wrote is not sufficient as the only evidence.
@@ -270,8 +274,8 @@ The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag,
 3. Use the exact values of the `Expected` line.
 4. Give each `assert` row a negative control. Rule 8 has the one exception. Break the behavior in a temporary worktree of the commit under test: the assertion must fail there. When that is not practical, use an input or a state that must fail.
 5. Run the control at the first `PASS` of the row. Record the baseline pass and the control failure. A control that does not fail rejects the binding: it goes back to the verifier one time, with a new audit. After a second rejection, the row is `UNKNOWN`, plan. A control that fails for another reason is not valid, and the row is `UNKNOWN`, environment.
-6. `judge` and `judge-visual` rows have no negative control. Their steps collect the evidence, and the pass rule is the assertion.
-7. Do not change a binding after its audit. If it no longer resolves, only the verifier can write it again, with a reason and a new audit.
+6. `judge` and `judge-visual` rows have no negative control: write `none: judged`. Their steps collect the evidence, and the pass rule is the assertion.
+7. Do not change a binding after its audit. If it no longer resolves, only the verifier can write it again, one time, with a new audit. A `> **Rebound:** [commit] — [reason]` line below the `Bound at` line gives the reason.
 8. Bind and audit an operator row with the other rows of its check. Its steps contain the `[operator]` step. Its negative control runs at its first `PASS`, if the control needs no operator step. If it does, write `none: operator`.
 
 The audit agent answers one question for each binding: "Which wrong code would pass this binding?"
@@ -281,7 +285,7 @@ The audit agent answers one question for each binding: "Which wrong code would p
 `run-task-checks` writes one result for each check and criterion, such as `C3.1 / R1.1`. Each run is a new section. Do not overwrite an earlier section.
 
 ```markdown
-## Run [attempt ID] · station [A or B] · commit [ID] · [complete or stopped]
+## Run [attempt ID] · station [A, B, operator or manual] · commit [ID] · [complete or stopped]
 
 | Row         | Evidence                         | Status |
 | ----------- | -------------------------------- | ------ |
@@ -294,12 +298,14 @@ A result is valid only for the commit in its section header. With a second repos
 | ------------------ | -------------------------------------------------------- | ----------------------- |
 | `PASS`             | The evidence meets the criterion                         | —                       |
 | `FAIL`             | The evidence does not meet it. No "minor" exception      | A repair. `FAIL` if the row is still open at the end |
-| `UNKNOWN`          | The environment failed, or the check cannot run as written. Write which of the two | `INCOMPLETE` |
+| `UNKNOWN`          | The environment failed, or the check cannot run as written. Write which of the two: `UNKNOWN, environment` or `UNKNOWN, plan` | `INCOMPLETE` |
 | `PENDING-OPERATOR` | The step needs the developer. Each `Expected` line with the `[operator]` mark has this status | `INCOMPLETE` |
 
-A `FAIL` row goes to a repair first. A `FAIL` row that is still open at the end makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder. The folder is local, and git ignores it.
+A `FAIL` row goes to a repair first. A `FAIL` row that is still open at the end makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder, `.qa-evidence/<attempt ID>/`. The folder is local, and git ignores it.
 
 The verifier writes the rows. Each judge writes the status of its row. Only `chain.sh record` writes `complete` or `stopped` in the header.
+
+A run of `/run-task-checks` with no controller has the station `manual`, and its coordinator writes `complete` or `stopped`. A `manual` section is not a pass of a `/build-feature` run.
 
 The result of an operator row is also valid only for its commit. A later code change makes the row `PENDING-OPERATOR` again.
 

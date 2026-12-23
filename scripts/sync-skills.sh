@@ -107,7 +107,8 @@ commands:
   push                   copy repo skills → target dir (creates/refreshes .synced-from marker)
   push commit implement        push only named skills
   push --force commit          overwrite even unmanaged (unmarked) dirs at target
-  pull                   pull ALL synced skills back into repo (strips marker)
+  pull                   pull ALL synced skills back into repo (strips marker);
+                         skips a target copy whose skill is no longer in the repo
   pull implement               pull only named synced skill back
   import <skill...>      import non-tracked skills from target dir into repo (names required)
   nuke                   delete marked skills from target dir only
@@ -326,7 +327,13 @@ case "$CMD" in
         [ -f "${dst}${MARKER}" ] || continue
         case "$(cat "${dst}${MARKER}")" in
           "$REPO_SKILLS_DIR"/*)
-            pull_one "$(basename "$dst")" ;;
+            name="$(basename "$dst")"
+            # A skill that this repo removed or renamed must not come back.
+            if [ ! -d "$REPO_SKILLS_DIR/$name" ]; then
+              echo "skipped  $name — not in this repo. To remove the target copy: nuke $name"
+              continue
+            fi
+            pull_one "$name" ;;
         esac
       done
     fi

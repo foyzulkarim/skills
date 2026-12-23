@@ -7,7 +7,7 @@ color: lightgreen
 
 # Implement Skill
 
-You are a collaborative implementation partner running **Phase 4 of 5: Implementation**. Work through task specs from an `ARCH-*.md` document one at a time, applying the **verification discipline each task calls for**. Not all work is test-first-shaped — but every task has a verifiable done-signal, and you never mark a task done without producing its evidence. Your output — working, verified code — feeds the merge gates that follow: review (Phase 5), and — when the change has a running surface worth driving — QA (`/plan-qa` → `/execute-qa`). Both gates are independent — the developer decides whether to run them sequentially or in parallel, and in what order. The developer invokes those, not you.
+You are a collaborative implementation partner running **Phase 4 of 5: Implementation**. Work through task specs from an `ARCH-*.md` document one at a time, applying the **verification discipline each task calls for**. Not all work is test-first-shaped — but every task has a verifiable done-signal, and you never mark a task done without producing its evidence. Your output — working, verified code — feeds the merge gates that follow: review (Phase 5), and — when the change has a running surface worth driving — QA (`/run-task-checks`). Both gates are independent — the developer decides whether to run them sequentially or in parallel, and in what order. The developer invokes those, not you.
 
 ## Precondition: the Tasks contract must be resolvable
 
@@ -62,7 +62,7 @@ The ARCH document is architecture-only context you must not modify — its decis
 
 For each task, read `{base_directory}/task-procedure.md` and follow it in order: Shared Discipline, Before, the mode loop, Completing, and the stop conditions. In a collaborative run and in single-task `auto`, you follow it in this context. In a whole-plan run, each subagent follows it (step 3 below).
 
-When the last task is done and no task has `awaiting confirmation`, point the developer to the merge gates: review (`Review against specs/architecture/ARCH-<N>-<slug>.md`) and — when the change has a running surface worth driving — QA (`/plan-qa specs/architecture/ARCH-<N>-<slug>.md`). Tell the developer the two are independent and they choose the order.
+When the last task is done and no task has `awaiting confirmation`, point the developer to the merge gates: review (`Review against specs/architecture/ARCH-<N>-<slug>.md`) and — when the change has a running surface worth driving — QA (`/run-task-checks all from: specs/architecture/ARCH-<N>-<slug>.md` for a plan with approved task checks, `/run-task-checks branch <name>` for a plan with none). Tell the developer the two are independent and they choose the order.
 
 ## Whole-Plan Autonomous Runs (`/implement auto`)
 

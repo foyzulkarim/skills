@@ -32,7 +32,7 @@ The script reads the plan files and changes nothing. If it does not exit with co
 | The file | Action |
 |----------|--------|
 | Has `## T<n>:` groups: task checks of an earlier run | This is an amendment. Change only the groups of the tasks that changed. Keep each check ID that stays, and never reuse an ID. Tell the developer that the `Approved` row is no longer valid: `/challenge-plan` writes a new one |
-| Has no `## T<n>:` group: a QA plan of `/plan-qa` | Stop. Do not overwrite it. Ask the developer to move or rename it |
+| Has no `## T<n>:` group: a QA plan of `/run-task-checks` | Stop. Do not overwrite it. Ask the developer to move or rename it |
 
 ## Conversation Flow
 

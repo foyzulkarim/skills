@@ -21,7 +21,7 @@ Keep an artifact template in the skill directory when the skill needs it only at
 | Current example | File layout |
 |---|---|
 | Requirements and architecture | Each skill loads its artifact template when it writes the document. [Requirements](../dev-pipeline/skills/plan-requirements/SKILL.md#requirements-artifact-format) · [Architecture](../dev-pipeline/skills/plan-architecture/SKILL.md#architecture-artifact-format) |
-| Task generation and QA | Each skill ships a template for its document or report. [Task template](../dev-pipeline/skills/generate-tasks/artifact-template.md) · [QA plan template](../dev-pipeline/skills/plan-qa/artifact-template.md) · [QA results template](../dev-pipeline/skills/execute-qa/artifact-template.md) |
+| Task generation and QA | Each skill ships a template for its document or report. [Task template](../dev-pipeline/skills/generate-tasks/artifact-template.md) · [QA plan template](../dev-pipeline/skills/run-task-checks/qa-plan-template.md) · [QA results template](../dev-pipeline/skills/run-task-checks/artifact-template.md) |
 | Implementation | The entry point selects a task, the shared procedure, and one verification mode. [Task procedure](../dev-pipeline/skills/implement/task-procedure.md) · [Modes](../dev-pipeline/skills/implement/modes) |
 | Review | Checks share a protocol. The review agent loads its report template when it compiles the report. [Protocol](../dev-pipeline/skills/review/sub-skills/_protocol.md) · [Report template](../dev-pipeline/skills/review/report-template.md) |
 | Code quality | Keep procedure in `SKILL.md` and rule criteria in the references. [Skill](../dev-pipeline/skills/code-quality/SKILL.md) · [References](../dev-pipeline/skills/code-quality/references) |

@@ -58,14 +58,21 @@ Run QA when the change has a running surface to verify. Choose whether to run QA
 
 | Skill | Purpose |
 |---|---|
-| [`/plan-qa`](./skills/plan-qa/SKILL.md) | Builds a QA plan from pipeline artifacts, a PR or branch diff, or a bug report. The plan records coverage, guards, identities, expected results, lanes, and operator handoffs |
-| [`/execute-qa`](./skills/execute-qa/SKILL.md) | Runs a QA plan against the selected test environment. It runs shell and browser steps and appends verdicts and evidence to a separate results file |
+| [`/run-task-checks`](./skills/run-task-checks/SKILL.md) | Proves the work against the running product, and writes the results to a separate file. With approved task checks, it binds each check one time to exact commands, has a fresh agent audit each binding, and runs the bindings on a commit. With no specs, it builds a QA plan from a PR or branch diff or a bug report, with coverage, guards, identities, expected results, and operator steps, and runs it |
 
-Run `/execute-qa <plan> [--env <name>] [--base <url>]`. The default environment is `local`. Store environment values in the gitignored `.env.qa.<name>` file. The `--base` flag overrides the URL. The executor checks the target and required values before cases begin. It records unit and integration suite preconditions as skipped. Use a test environment with test data.
+| Input | Command |
+|---|---|
+| The checks of one task | `/run-task-checks T3 from: specs/architecture/ARCH-<N>-<slug>.md` |
+| All checks of the plan | `/run-task-checks all from: specs/architecture/ARCH-<N>-<slug>.md` |
+| The open operator steps, with the developer | `/run-task-checks operator from: specs/architecture/ARCH-<N>-<slug>.md` |
+| A QA plan file | `/run-task-checks specs/qa/QA-<N>-<slug>.md` |
+| No specs | `/run-task-checks PR 21`, `branch <name>`, or `bug #123` |
 
-The executor verifies `[assert]` mechanically. It compares `[judge]` evidence or `[judge-visual]` screenshots against the plan's written criteria. For a multi-lane plan, the main agent runs lane 1 first. The remaining lanes use parallel agents and separate browser contexts.
+Each command accepts `[--env <name>] [--base <url>]`. The default environment is `local`. Store environment values in the gitignored `.env.qa.<name>` file. The `--base` flag overrides the URL. The run checks the target and required values before the first check. Use a test environment with test data.
 
-Browser QA uses the bundled Playwright driver. It records video by default and can create per-case clips from the saved run manifest. See the [browser setup and recording instructions](./skills/execute-qa/SKILL.md#browser-driver).
+A command decides an `assert` row. A separate judge compares the evidence of a `judge` row, or the screenshot of a `judge-visual` row, with the written pass rule. The row statuses are `PASS`, `FAIL`, `UNKNOWN` and `PENDING-OPERATOR`. The run has one lane. Evidence stays local, in `.qa-evidence/<attempt ID>/`.
+
+Browser QA uses the bundled Playwright driver. It records video by default and can create a clip for each check from the saved run manifest. See the [browser setup and recording instructions](./skills/run-task-checks/browser-driver.md).
 
 ## Supporting skills
 
@@ -95,11 +102,12 @@ For `/move-to-worktree`, ensure Git ignores `.worktrees/` on the feature and def
 | Task specifications and evidence | `specs/tasks/TASKS-<N>-<slug>.md` |
 | Review | `specs/reviews/CODE-REVIEW-*.md` |
 | Code quality | `specs/reviews/CODE-QUALITY-<slug>.md` |
-| QA plan | `specs/qa/QA-<N>-<slug>.md` |
+| Task checks, or a QA plan | `specs/qa/QA-<N>-<slug>.md` |
+| QA bindings | `specs/qa/QA-BINDINGS-<N>-<slug>.md` |
 | QA results | `specs/qa/QA-RESULTS-<N>-<slug>.md` |
 | Session audit | `~/.claude/audit-reports/<YYYY-MM-DDTHHMMSSZ>.md` |
 
-`<N>` is a GitHub issue number or Jira key. An `Issue:` header records `#123` for GitHub or `PROJ-42` for Jira. With no linked issue, omit `<N>-` from the filename. A PR-only QA plan can use `QA-PR-<number>.md`. QA results use the same suffix as their plan. A second code-quality report for the same branch adds `-2`, then `-3`, and so on.
+`<N>` is a GitHub issue number or Jira key. An `Issue:` header records `#123` for GitHub or `PROJ-42` for Jira. With no linked issue, omit `<N>-` from the filename. A PR-only QA plan can use `QA-PR-<number>.md`. QA bindings and QA results use the same suffix as their task checks or plan. A second code-quality report for the same branch adds `-2`, then `-3`, and so on.
 
 ## Tool requirements
 
@@ -111,10 +119,10 @@ For `/move-to-worktree`, ensure Git ignores `.worktrees/` on the feature and def
 | `acli` and optional `python3` | Jira intake. Python converts Jira rich text to Markdown when available |
 | `twg` | Jira archival to Confluence |
 | `jq` | GitHub intake, session statistics, and checkout sync target aliases |
-| Node.js | QA execution, session audit, and Claude Code cost tracking |
+| Node.js | Task check runs, session audit, and Claude Code cost tracking |
 | Playwright and Chromium in the target project | Browser QA |
 | FFmpeg with `drawtext` and `libx264` | QA clips. macOS `say` provides optional narration |
-| Agent delegation | Review, whole-plan implementation, and multi-lane QA |
+| Agent delegation | Review, whole-plan implementation, and the verifier, audit and judge agents of a task check run |
 | Claude Code transcripts or settings | Session statistics, session audit, and cost tracking |
 
 See the [changelog](../CHANGELOG.md) for release history.
