@@ -1,8 +1,8 @@
 # Criterion format
 
-A criterion is one observable result that must be true when the work is done. Phase 1 writes the criteria, and Phase 4 writes the task checks from them. The developer approves the list before implementation. `run-task-checks` then judges each task, and later the full work, against that list.
+A criterion is one observable result that must be true when the work is done. Phase 1 writes the criteria, and Phase 4 writes the task checks from them. Phase 5 challenges the plan, and the developer approves the list there, before implementation. `run-task-checks` then binds each check to exact commands, and judges each task, and later the full work, against that list.
 
-This file is the maintainer reference for issue #57. It does not ship with the skills. Each skill template must contain the rules that it needs. The design is in `ARCH-57-unattended-implementation-criteria.md`.
+This file is the maintainer reference for issue #57. It does not ship with the skills. Each skill template must contain the rules that it needs. The design is in `ARCH-57-unattended-implementation-criteria.md`, revision 9.
 
 ## Where each part goes
 
@@ -10,8 +10,10 @@ This file is the maintainer reference for issue #57. It does not ship with the s
 | -------------- | --------------------------------------------------------- | -------------------- |
 | Criteria table | REQ. With no REQ, ARCH, next to "Inferred Requirements"   | `plan-requirements`, or the skill that writes the ARCH |
 | Cases          | TASKS, as test scenarios or checklist items               | `generate-tasks`     |
-| Task checks    | `specs/qa/QA-<N>-<slug>.md`                               | `generate-task-checks`, with the developer |
-| Results        | `specs/qa/QA-RESULTS-<N>-<slug>.md`                        | `run-task-checks`    |
+| Task checks, Setup | `specs/qa/QA-<N>-<slug>.md`                           | `generate-task-checks` |
+| Challenge log, approval line | The same QA file                            | `challenge-plan`, with the developer |
+| Bindings       | `specs/qa/QA-BINDINGS-<N>-<slug>.md`                      | `run-task-checks`, the first time it runs a task |
+| Results        | `specs/qa/QA-RESULTS-<N>-<slug>.md`                       | `run-task-checks`    |
 
 ## How the parts connect
 
@@ -20,7 +22,17 @@ This file is the maintainer reference for issue #57. It does not ship with the s
 | Requirement       | `R1`   | What must be true, and why           | The developer                                        |
 | Criterion         | `R1.1` | One observable result of it          | Its requirement                                      |
 | Task              | `T3`   | What the implementer changes         | Criteria (purpose) and Change Footprint (structure)  |
-| Task check | `C3.1` | How the verifier proves the task     | Criteria (what to prove) and the task number (where) |
+| Case              | `T3.1` | One input and result that the implementer tests | Its task and its criteria                 |
+| Task check        | `C3.1` | How the verifier proves the task     | Criteria (what to prove), the task number (where) and the cases (which inputs) |
+| Binding           | `C3.1 / R1.1` | The exact commands and assertions of one row | Its check                             |
+
+Three layers are frozen, each at its own time:
+
+| Layer | Content | Frozen by |
+| ----- | ------- | --------- |
+| WHAT  | Criteria and task checks | The plan hash at approval |
+| HOW   | Bindings | The first audited `PASS` of the task |
+| PROOF | Results | The commit ID in each result |
 
 Strict rules:
 
@@ -28,7 +40,9 @@ Strict rules:
 2. Each task names one or more criteria and a footprint slice. A task without both is not permitted.
 3. Each task has one or more task checks, and a check for each criterion that it names.
 4. Each check belongs to one task, and names only criteria of that task.
-5. If a link cannot be made, correct the phase that has the gap. Do not write a weak check.
+5. Each case with a `verifies` tag is named by one or more checks of its task.
+6. Each requirement has one or more rows in the challenge log.
+7. If a link cannot be made, correct the phase that has the gap. Do not write a weak check.
 
 ## Criteria table
 
@@ -46,20 +60,27 @@ The heading is `## Criteria`. The table has these five columns, in this order.
 
 1. Write one result in one row. "Returns 409 and names the field" is two rows.
 2. Give each source one or more rows.
-3. Name the exact element, value or message. "The status is red" is not sufficient if the page has two statuses.
+3. Name the exact element, value or message. "The status is red" is not sufficient if the page has two statuses. "Is rejected" is not sufficient if the result is status 409.
 4. Give each `R` source a negative row: a result that must not happen. If there is none, write `No negative row: <source ID> — <reason>` below the table.
 5. Do not change, reuse or renumber an ID after approval.
 6. Write `\|` for a `|` in a cell.
 
 ### Architecture criteria
 
-Use these for a task with no result that a user can see, such as a migration. They are in ARCH, below `## Architecture Criteria`, with the same columns. The ID is `A1`, `A2`, and the Source is the requirement that the row serves or protects.
+Use these for a task with no result that a user can see, such as a migration. They are in ARCH, below `## Architecture Criteria`, with the same columns. The ID is `AC1`, `AC2`, and the Source is the requirement that the row serves or protects. The Architecture Decisions Log keeps its `A1` IDs.
 
-| ID  | Source | Tier   | Observable result                                              | Pass rule |
-| --- | ------ | ------ | -------------------------------------------------------------- | --------- |
-| A1  | R1     | assert | The migration applies, and its rollback restores the old schema | —         |
+| ID  | Source | Tier   | Observable result                               | Pass rule |
+| --- | ------ | ------ | ----------------------------------------------- | --------- |
+| AC1 | R1     | assert | The migration applies to the current schema     | —         |
+| AC2 | R1     | assert | The rollback of the migration restores the old schema | —   |
 
 Do not use an architecture criterion when a requirement criterion can prove the task.
+
+**Criteria that preserve behavior.** For a refactor, a dependency update or a docs change, the honest result is often that existing behavior does not change. Write that as an architecture criterion, and name the tests that prove it.
+
+| ID  | Source | Tier   | Observable result                                                         | Pass rule |
+| --- | ------ | ------ | ------------------------------------------------------------------------- | --------- |
+| AC3 | R2     | assert | The existing tests in `tests/parser/` pass, and the task changes none of them | —     |
 
 ### Tiers
 
@@ -89,21 +110,24 @@ The header of each task has these two lines:
 
 ```markdown
 > **Satisfies:** R1.1, R1.2
-> **Footprint slice:** [the ARCH Change Footprint rows that this task owns]
+> **Footprint slice:** Modified: `src/services/registration.ts`; New: `src/services/duplicate-check.ts`
 ```
 
 `Satisfies` replaces `Satisfies REQs`, and names criteria, not requirements.
 
-A case is a test scenario or a checklist item in TASKS. It has two additions to the current format.
+The footprint slice uses the exact paths of the ARCH Change Footprint rows that the task owns. A description without the path is not sufficient. A path in a second repository starts with the name of that repository, such as `api:src/routes/profile.ts`.
 
-1. **A tag** at the end of the item: `_(verifies R1.1)_`. For more than one criterion: `_(verifies R1.1, R1.3)_`.
-2. **An `Input:` line** below the item, indented two spaces.
+A case is a test scenario or a checklist item in TASKS. It has three additions to the current format.
+
+1. **An ID** at the start of the name: `T<task number>.<n>`, such as `T1.2`.
+2. **A tag** at the end of the item: `_(verifies R1.1)_`. For more than one criterion: `_(verifies R1.1, R1.3)_`.
+3. **An `Input:` line** below the item, indented two spaces.
 
 ```markdown
-- **[name]** — GIVEN [precondition] WHEN [action] THEN [result] _(verifies R1.1)_
+- **T1.1 [name]** — GIVEN [precondition] WHEN [action] THEN [result] _(verifies R1.1)_
   - Input: [exact data]
 
-- **[what to observe]** — expected: [observation] _(verifies R2.1)_
+- **T2.1 [what to observe]** — expected: [observation] _(verifies R2.1)_
   - Input: none
 ```
 
@@ -114,13 +138,14 @@ A case is a test scenario or a checklist item in TASKS. It has two additions to 
 3. Write the exact input that reaches the behavior. If two inputs reach two branches, write two cases.
 4. Write `Input: none` when the case has no input data.
 5. Never write a secret. Write the env name.
-6. Keep the current tags for a case that guards an ARCH risk, such as `_(guards ARCH backward-regression risk for <path>)_`. It needs no criterion and no `Input:` line.
+6. Keep the current tags for a case that guards an ARCH risk, such as `_(guards ARCH backward-regression risk for <path>)_`. It needs no ID, no criterion and no `Input:` line when an automated test covers it: the gate runs the full suite. A guard that no test covers needs an architecture criterion and a check.
+7. Do not reuse or renumber a case ID after approval.
 
 The tag `_(verifies REQ edge case)_` is replaced by the ID of the edge case row, such as `_(verifies E1.1)_`.
 
 ## Task checks
 
-This is Phase 4. `generate-task-checks` writes the list after `generate-tasks`. The developer goes through the list and approves it before `implement` starts. After that, no agent can change it.
+This is Phase 4. `generate-task-checks` writes the list after `generate-tasks`. In Phase 5, `challenge-plan` challenges the list, and the developer goes through it and approves it before `implement` starts. After that, no agent can change it.
 
 TASKS tells the implementer what to build and test. The task checks tell an independent agent how to judge the result.
 
@@ -130,6 +155,8 @@ TASKS tells the implementer what to build and test. The task checks tell an inde
 ### C3.1: [what this check proves]
 
 - Verifies: R1.1, R1.2
+- Covers: T3.1, T3.2
+- Needs: [a state from the Setup section. Omit the line if there is none]
 - Input: [exact data, or none]
 - Steps:
   1. [action in product terms]
@@ -141,58 +168,174 @@ TASKS tells the implementer what to build and test. The task checks tell an inde
 ### Rules
 
 1. Group the checks by task. The ID is `C<task number>.<n>`, so `C3.1` is the first check of T3. The verifier runs it when T3 is complete.
-2. Write one `Expected` line for each criterion that the check verifies.
+2. Write one `Expected` line for each criterion that the check verifies. For `assert`, repeat the exact values of the criterion. The line must not be weaker than the criterion.
 3. For `judge` and `judge-visual`, copy the pass rule from the Criteria table into the `Expected` line.
-4. Write the steps so that a person can also do them. Do not write selectors: they do not exist before the code.
-5. Start a step that only the developer can do with `[operator]`.
-6. Do not use "the tests pass" as the only expected result. The implementer wrote those tests.
-7. If a check needs more than one task, put it in the last of them. That task must depend on the others, directly or through another task.
-8. Do not reuse or renumber a check ID after approval.
-9. Write `> **Approved:** YYYY-MM-DD` in the header only after the developer approves the list.
+4. Name each case that the check covers in the `Covers:` line. The input of the check must include the input of each of these cases.
+5. Write the steps so that a person can also do them. Do not write selectors: they do not exist before the code.
+6. Start a step that only the developer can do with `[operator]`. Put it last in its check, because each step after it also waits for the developer.
+7. Do not use "the tests pass" as the only expected result: the implementer wrote those tests. One exception: a criterion that preserves behavior names tests that existed before the task.
+8. If a check needs more than one task, put it in the last of them. That task must depend on the others, directly or through another task.
+9. Do not reuse or renumber a check ID after approval.
+10. The checks run in the order of the list.
+
+### Setup
+
+The QA file has one `## Setup` section before the first task. It prepares the state that more than one check needs. The data and the commands come from "Verification Access" in ARCH.
+
+```markdown
+## Setup
+
+| State                 | How to make it                              | Reset                 |
+| --------------------- | ------------------------------------------- | --------------------- |
+| [name of the state]   | [action or command from Verification Access] | [how to remove it]    |
+```
+
+Write "None" if no check needs shared state.
+
+### Challenge log
+
+This is Phase 5. `challenge-plan` starts a separate agent that reads REQ, ARCH, TASKS and the task checks. The agent follows each requirement to its checks, and finds what the checks do not prove. It does not follow the links again: the script does that. It does not look for checks to merge.
+
+| #   | Asked for | Question |
+| --- | --------- | -------- |
+| 1   | Each check | "Which wrong code would pass this check?" Examine other paths, boundary values and other kinds of input. For a bugfix, examine the code before the fix first |
+| 2   | Each `Expected` line | "Is this weaker than its criterion?" |
+| 3   | The requirements | "Which result does a requirement state that no criterion row has?" |
+| 4   | Each check | "Which later task or operator step does this check depend on?" |
+| 5   | Each requirement | "If each check that names its criteria passes, how can the requirement still be false?" |
+| 6   | Each requirement that more than one task builds | "Which check runs the full path, from the user action to the final result?" |
+| 7   | Each requirement with more than one interaction | "Which sequence of interactions does no check run?" |
+| 8   | Each requirement | "Where does the requirement put the result (screen, response, database, log, other system), and which check observes it there?" |
+
+The agent writes one row for each answer. Each requirement needs one or more rows: "no gap found" is also a row. Each row needs one resolution before the approval.
+
+```markdown
+## Challenge log
+
+| #   | Source | Check | Wrong code that passes, or gap            | Resolution                  |
+| --- | ------ | ----- | ----------------------------------------- | --------------------------- |
+| 1   | R1     | C1.1  | [answer of the plan challenge]            | [one of the four below]     |
+| 2   | R1     | —     | [answer about the requirement as a whole] | [one of the four below]     |
+```
+
+The Source column has the ID of the source: `R`, `N` or `E`. Each `R` and `N` source needs one or more rows. The Check column has `—` when the answer is about the requirement as a whole.
+
+After an amendment, remove the rows of each changed requirement, and ask the questions again.
+
+| Resolution | Meaning |
+| ---------- | ------- |
+| `covered by C3.2` | Another check already fails that wrong code. For a row with no gap: the named checks prove the requirement |
+| `added C3.4` | A new check now fails it |
+| `corrected R1.2` | The criterion or the check was corrected |
+| `accepted: <reason>` | The developer accepts the risk. No agent can write this |
+
+### Approval
+
+After the developer approves the list, `challenge-plan` writes this line in the header:
+
+```markdown
+> **Approved:** YYYY-MM-DD · plan hash `<12 characters>`
+```
+
+The plan hash is the first 12 characters of the SHA-256 of REQ, ARCH, TASKS and the QA file, in that order. The `Approved` line is not part of it. With no REQ, the hash starts with ARCH. `check-criteria.sh --hash` prints it. `chain.sh approve` calculates it again, and refuses a different value.
+
+## Bindings
+
+A binding is the exact method that proves one row. `run-task-checks` writes it the first time that it runs a task. A fresh agent audits it. After that, the gate runs the same binding again on each new commit.
+
+```markdown
+## C3.1
+
+> **Bound at:** [commit] · **Audit:** PASS, YYYY-MM-DD
+
+| Row         | Steps                              | Assertion                    | Negative control                         |
+| ----------- | ---------------------------------- | ---------------------------- | ---------------------------------------- |
+| C3.1 / R1.1 | `[bash] …` or `[browser] …`        | [what the output must be]    | [the change, and the result that must fail] |
+```
+
+The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag, driver commands with relative URLs, and env names for secrets.
+
+### Rules
+
+1. Observe the product: the running app, a command, or stored data. A test that the implementer wrote is not sufficient as the only evidence.
+2. Write one assertion for each property of the `Expected` line. "The error is visible below the field" needs the correct element, its visibility and its text.
+3. Use the exact values of the `Expected` line.
+4. Give each `assert` row a negative control. Break the behavior in a temporary worktree of the commit under test: the assertion must fail there. When that is not practical, use an input or a state that must fail.
+5. Record the baseline pass and the control failure. A control that fails for another reason is not valid, and the row is `UNKNOWN`.
+6. `judge` and `judge-visual` rows have no negative control. Their steps collect the evidence, and the pass rule is the assertion.
+7. Do not change a binding after its audit. If it no longer resolves, only the verifier can write it again, with a reason and a new audit.
+
+The audit agent answers one question for each binding: "Which wrong code would pass this binding?"
 
 ## Results
 
-`run-task-checks` writes one result for each check and criterion, such as `C3.1 / R1.1`. It writes its selectors and commands here, not in the list.
+`run-task-checks` writes one result for each check and criterion, such as `C3.1 / R1.1`. Each run is a new section. Do not overwrite an earlier section.
+
+```markdown
+## Run [attempt ID] · station [A or B] · commit [ID] · [complete or stopped]
+
+| Row         | Evidence                         | Status |
+| ----------- | -------------------------------- | ------ |
+| C3.1 / R1.1 | [command and output, or a path]  | PASS   |
+```
+
+A result is valid only for the commit in its section header. With a second repository, the header has one commit for each repository, such as `commit 1a2b3c4 · api 5d6e7f8`. The `Bound at` line of a binding uses the same form. A section without `complete` is not a pass.
 
 | Status             | Meaning                                                  | Effect on the run       |
 | ------------------ | -------------------------------------------------------- | ----------------------- |
 | `PASS`             | The evidence meets the criterion                         | —                       |
 | `FAIL`             | The evidence does not meet it. No "minor" exception      | `FAIL`                  |
-| `UNKNOWN`          | The evidence is not sufficient, or the check cannot run as written | `INCOMPLETE`            |
-| `PENDING-OPERATOR` | A step needs the developer                               | `INCOMPLETE`            |
+| `UNKNOWN`          | The environment failed, or the check cannot run as written. Write which of the two | `INCOMPLETE` |
+| `PENDING-OPERATOR` | The step needs the developer. Each step after it in the check has the same status | `INCOMPLETE` |
 
-One `FAIL` makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status.
+One `FAIL` makes the run `FAIL`, even with other `INCOMPLETE` rows. Write the evidence before the status. Save the evidence of each run in its own folder.
 
 ## What the script checks
 
-`check-criteria.sh` is step 2 of issue #57. `generate-tasks` runs it for the task rules, and `generate-task-checks` runs it for all rules. It must reject the plan and name the row or case when:
+`check-criteria.sh` is step 2 of issue #57. `generate-tasks` runs it with `--tasks-only`, which omits the rules for task checks. `generate-task-checks` runs it with `--no-challenge-log`, which omits the two rules for the challenge log, because the log is still empty. `challenge-plan` runs it for all rules, before the approval. It must reject the plan and name the row or case when:
 
 - there is no Criteria table, or its columns are different
-- an ID is duplicated, or does not match `^((R|N|E)[0-9]+\.[0-9]+|A[0-9]+)$`
+- an ID is duplicated, or does not match `^((R|N|E)[0-9]+\.[0-9]+|AC[0-9]+)$`
 - an `R`, `N` or `E` ID does not start with its source ID
 - a source in the requirement or edge case tables has no row, or a row has an unknown source
+- an `R` source has no negative row and no `No negative row:` line
 - the tier is not one of the three
 - a `judge` or `judge-visual` row does not have both `Pass if` and `Fail if`
 - a task has no `Satisfies` criteria or no footprint slice
+- a footprint slice has a path that is not a New, Modified or Deleted row of the ARCH Change Footprint
+- a New, Modified or Deleted row of the Change Footprint belongs to no task
+- a task depends on a task that does not exist, or the dependencies have a cycle
 - a criterion is in no task, or a task names an unknown criterion
 - a criterion that a task names has no case in that task
 - a tag names a criterion that its task does not name, or uses a range such as `R1.1–R1.3`
+- a case with a `verifies` tag has no ID, a duplicated ID, or an ID without its task number
 - a case with a `verifies` tag has no `Input:` line, or the line is empty
-- a Change Footprint row in ARCH belongs to no task
+
+Not with `--tasks-only`:
+
 - a task has no task check, or a group in the list has no task
 - a criterion that a task names has no check in the group of that task
 - a check names a criterion that its task does not name
-- a check ID is duplicated or does not have its task number, or a check has no `Input:`, `Steps:` or `Expected:` part
+- a check ID is duplicated or does not have its task number, or a check has no `Covers:`, `Input:`, `Steps:` or `Expected:` part
+- a `Covers:` line names a case of another task, or a case with a `verifies` tag is in no check
 - the criteria in `Verifies:` and the `Expected` lines are not the same
 - the pass rule in an `Expected` line is not the same as in the Criteria table
+- an `[operator]` step is not the last step of its check
+
+Not with `--tasks-only` or `--no-challenge-log`:
+
+- a row of the challenge log has no resolution
+- an `R` or `N` source has no row in the challenge log
 
 The script checks form, not meaning. These checks need a reader:
 
 | Check                                                            | Done by        |
 | ---------------------------------------------------------------- | -------------- |
 | The criterion is clear, and its negative row is correct          | Cold read      |
-| The case or check is as strong as its criterion, and wrong code fails it | Plan challenge |
+| The case or check is as strong as its criterion, and wrong code fails it | Plan challenge, recorded in the challenge log |
+| The checks of one requirement prove it together | Plan challenge, questions 5 to 8 |
 | The list proves what the developer wants                         | The developer, in the walkthrough |
+| The binding proves its check                                     | The audit agent |
 
 ## Example
 
@@ -216,10 +359,10 @@ REQ:
 
 | ID   | Source | Tier   | Observable result                                  | Pass rule |
 | ---- | ------ | ------ | -------------------------------------------------- | --------- |
-| R1.1 | R1     | assert | Registration with an email in use is rejected as a duplicate | — |
+| R1.1 | R1     | assert | Registration with an email in use returns status 409 | — |
 | R1.2 | R1     | assert | The rejected registration creates no account       | — |
 | R2.1 | R2     | judge  | The error below the email field gives a next step  | Pass if it names one next action, such as "Sign in instead". Fail if it only states the problem, such as "Invalid email" |
-| E1.1 | E1     | assert | An email that differs only in letter case is rejected as a duplicate | — |
+| E1.1 | E1     | assert | Registration with an email that differs only in letter case returns status 409 | — |
 
 No negative row: R2 — it only defines the text of an error.
 ```
@@ -231,33 +374,41 @@ TASKS:
 
 > **Depends on:** None
 > **Satisfies:** R1.1, R1.2, E1.1
-> **Footprint slice:** Modified: registration service (duplicate check)
+> **Footprint slice:** Modified: `src/services/registration.ts`
 
-- **rejects an email in use** — GIVEN an account with the email WHEN a person registers with it THEN the response is 409 and the number of accounts does not change _(verifies R1.1, R1.2)_
+- **T1.1 rejects an email in use** — GIVEN an account with the email WHEN a person registers with it THEN the response is 409 and the number of accounts does not change _(verifies R1.1, R1.2)_
   - Input: existing `ana@example.com`; new `ana@example.com`
-- **ignores letter case** — GIVEN an account with the email WHEN a person registers with a different letter case THEN the response is 409 _(verifies E1.1)_
+- **T1.2 ignores letter case** — GIVEN an account with the email WHEN a person registers with a different letter case THEN the response is 409 _(verifies E1.1)_
   - Input: existing `ana@example.com`; new `Ana@Example.com`
 
 ## Task T2: Show a helpful duplicate error
 
 > **Depends on:** T1
 > **Satisfies:** R2.1
-> **Footprint slice:** Modified: registration form (error text)
+> **Footprint slice:** Modified: `src/pages/register/form.tsx`
 
-- **the error below the email field** — expected: the text names one next action _(verifies R2.1)_
+- **T2.1 the error below the email field** — expected: the text names one next action _(verifies R2.1)_
   - Input: existing `ana@example.com`; new `ana@example.com`
 ```
 
 Task checks:
 
 ```markdown
-> **Approved:** 2026-12-23
+> **Approved:** 2026-12-23 · plan hash `3f9a1c07b2e4`
+
+## Setup
+
+| State                         | How to make it                          | Reset              |
+| ----------------------------- | --------------------------------------- | ------------------ |
+| Account `ana@example.com`     | The seed command in Verification Access | Delete the account |
 
 ## T1: Reject a duplicate email
 
 ### C1.1: A duplicate email is rejected
 
 - Verifies: R1.1, R1.2
+- Covers: T1.1
+- Needs: Account `ana@example.com`
 - Input: existing `ana@example.com`; new `ana@example.com`
 - Steps:
   1. Count the accounts.
@@ -270,6 +421,8 @@ Task checks:
 ### C1.2: Letter case does not make a new email
 
 - Verifies: E1.1
+- Covers: T1.2
+- Needs: Account `ana@example.com`
 - Input: existing `ana@example.com`; new `Ana@Example.com`
 - Steps:
   1. Send a registration with the new email.
@@ -281,6 +434,8 @@ Task checks:
 ### C2.1: The error helps the person continue
 
 - Verifies: R2.1
+- Covers: T2.1
+- Needs: Account `ana@example.com`
 - Input: existing `ana@example.com`; new `ana@example.com`
 - Steps:
   1. Open the registration page.
@@ -288,4 +443,25 @@ Task checks:
   3. Read the error below the email field.
 - Expected:
   - R2.1: Pass if it names one next action, such as "Sign in instead". Fail if it only states the problem, such as "Invalid email"
+
+## Challenge log
+
+| #   | Source | Check | Wrong code that passes, or gap                             | Resolution                                   |
+| --- | ------ | ----- | ---------------------------------------------------------- | -------------------------------------------- |
+| 1   | R1     | C1.1  | Code that rejects only an email with no space at the end   | accepted: the form removes spaces before it sends |
+| 2   | R2     | C2.1  | An error text in a hidden element                          | corrected R2.1: "below the email field" means visible there |
+| 3   | R2     | —     | No gap found. C2.1 runs the full path: the page, the registration and the error | covered by C2.1 |
+```
+
+Bindings, written by `run-task-checks` after T1 is implemented:
+
+```markdown
+## C1.1
+
+> **Bound at:** 1a2b3c4 · **Audit:** PASS, 2026-12-23
+
+| Row         | Steps                                                        | Assertion                    | Negative control                                              |
+| ----------- | ------------------------------------------------------------ | ---------------------------- | ------------------------------------------------------------- |
+| C1.1 / R1.1 | `[bash]` send the registration to the local app, print the status | The output is `409`     | Worktree with no duplicate check: the output is `201`         |
+| C1.1 / R1.2 | `[bash]` count the accounts before and after the registration | The two counts are the same | The same worktree: the second count is larger by 1            |
 ```

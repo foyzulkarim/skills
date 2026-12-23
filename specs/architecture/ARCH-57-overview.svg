@@ -1,19 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 540" width="1100" height="540" font-family="Helvetica,Arial,sans-serif" role="img" aria-label="High-level flow of issue 57"><defs><marker id="n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#374151"/></marker><marker id="bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#b91c1c"/></marker><marker id="ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#15803d"/></marker></defs><rect width="1100" height="540" fill="#ffffff"/><text x="40" y="50" font-size="16" fill="#1d4ed8" text-anchor="start" font-weight="700">You and the agent</text>
-<rect x="40" y="70" width="170" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
-<text x="125.0" y="116" font-size="18" fill="#1f2937" text-anchor="middle" font-weight="700">Requirements</text>
-<polyline points="210,110 248,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
-<rect x="250" y="70" width="170" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
-<text x="335.0" y="116" font-size="18" fill="#1f2937" text-anchor="middle" font-weight="700">Architecture</text>
-<polyline points="420,110 458,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
-<rect x="460" y="70" width="170" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
-<text x="545.0" y="116" font-size="18" fill="#1f2937" text-anchor="middle" font-weight="700">Tasks</text>
-<polyline points="630,110 668,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
-<rect x="670" y="70" width="170" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
-<text x="755.0" y="116" font-size="18" fill="#1f2937" text-anchor="middle" font-weight="700">Task checks</text>
-<polyline points="840,110 878,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
-<rect x="880" y="70" width="180" height="80" rx="12" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
-<text x="970.0" y="116" font-size="18" fill="#1f2937" text-anchor="middle" font-weight="700">You approve</text>
-<polyline points="970,150 970,205 135,205 135,278" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
+<rect x="40" y="70" width="146" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="113" y="116" font-size="17" fill="#1f2937" text-anchor="middle" font-weight="700">Requirements</text>
+<polyline points="186,110 214,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
+<rect x="216" y="70" width="146" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="289" y="116" font-size="17" fill="#1f2937" text-anchor="middle" font-weight="700">Architecture</text>
+<polyline points="362,110 390,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
+<rect x="392" y="70" width="146" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="465" y="116" font-size="17" fill="#1f2937" text-anchor="middle" font-weight="700">Tasks</text>
+<polyline points="538,110 566,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
+<rect x="568" y="70" width="146" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="641" y="116" font-size="17" fill="#1f2937" text-anchor="middle" font-weight="700">Task checks</text>
+<polyline points="714,110 742,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
+<rect x="744" y="70" width="146" height="80" rx="12" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="817" y="116" font-size="17" fill="#1f2937" text-anchor="middle" font-weight="700">Plan challenge</text>
+<polyline points="890,110 918,110" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
+<rect x="920" y="70" width="140" height="80" rx="12" fill="#fef3c7" stroke="#b45309" stroke-width="3"/>
+<text x="990" y="116" font-size="17" fill="#1f2937" text-anchor="middle" font-weight="700">You approve</text>
+<polyline points="990,150 990,205 135,205 135,278" fill="none" stroke="#374151" stroke-width="2.5" marker-end="url(#n)"/>
 <text x="155" y="250" font-size="16" fill="#15803d" text-anchor="start" font-weight="700">Agents only</text>
 <rect x="40" y="280" width="190" height="80" rx="12" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
 <text x="135.0" y="326" font-size="18" fill="#1f2937" text-anchor="middle" font-weight="700">Build each task</text>
@@ -29,7 +32,7 @@
 <polyline points="520,320 618,320" fill="none" stroke="#15803d" stroke-width="2.5" marker-end="url(#ok)"/>
 <text x="569" y="311" font-size="14" fill="#15803d" text-anchor="middle">pass</text>
 <polyline points="790,320 888,320" fill="none" stroke="#15803d" stroke-width="2.5" marker-end="url(#ok)"/>
-<text x="839" y="311" font-size="14" fill="#15803d" text-anchor="middle">clean</text>
+<text x="839" y="311" font-size="14" fill="#15803d" text-anchor="middle">nothing to fix</text>
 <polyline points="375,360 375,410 135,410 135,362" fill="none" stroke="#b91c1c" stroke-width="2.5" marker-end="url(#bad)"/>
 <text x="255" y="432" font-size="14" fill="#b91c1c" text-anchor="middle">failed tasks go back</text>
 <polyline points="705,360 705,428" fill="none" stroke="#b91c1c" stroke-width="2.5" marker-end="url(#bad)"/>
