@@ -273,6 +273,29 @@ test("expect-text reports visibility without changing when it passes", async (t)
   assert.equal(wrong.visible, true);
 });
 
+test("get-text reads the text of one element and reports visibility", async (t) => {
+  const { dispatch, page } = await pageFixture(t);
+  let text = "  Payment \n\t saved ";
+  let visible = true;
+  const locator = {
+    nth: () => ({ waitFor: async () => {} }),
+    count: async () => 1,
+    textContent: async () => text,
+    isVisible: async () => visible,
+  };
+  page.locator = () => locator;
+
+  assert.deepEqual(await dispatch("get-text", "css=.status"), { ok: true, target: "css=.status", text: "Payment saved", visible: true });
+  visible = false;
+  const hidden = await dispatch("get-text", "css=.status");
+  assert.equal(hidden.ok, true);
+  assert.equal(hidden.visible, false);
+  text = "a".repeat(2001);
+  const long = await dispatch("get-text", "css=.status");
+  assert.equal(long.truncated, true);
+  assert.equal(long.text.length, 2000);
+});
+
 test("console errors are selected by case and only those are removed", () => {
   const errors = [{ text: "outside", caseId: null }, { text: "one", caseId: "C1" }, { text: "two", caseId: "C2" }];
   assert.deepEqual(selectConsoleErrors(errors, "C1"), { selected: [errors[1]], rest: [errors[0], errors[2]] });

@@ -74,6 +74,7 @@
  *                                     A text match does not prove that the element is visible
  *                                     (see "visible" in the answer); use assert-visible for that.
  *   get-attr <target> <attr>          read an attribute value
+ *   get-text <target>                 read one element's normalised text and report "visible" (judged-check evidence)
  *   count <target>                    number of matches (disambiguation)
  *   expect-request <method> <urlPattern> [status] [--contains]
  *                                     assert a request was captured IN THE CURRENT CASE: only
@@ -789,6 +790,12 @@ function createPageHandlers({ base, fileEnv, resolveShotPath }) {
       const loc = await resolveUnique(entry.page, target);
       const value = await loc.getAttribute(attr, { timeout: 10_000 });
       return { ok: true, target, attr, value };
+    },
+    async "get-text"([target], entry) {
+      const loc = await resolveUnique(entry.page, target);
+      const text = normalizeText(await loc.textContent({ timeout: 10_000 }));
+      const visible = await loc.isVisible();
+      return { ok: true, target, text: text.slice(0, 2000), visible, ...(text.length > 2000 && { truncated: true }) };
     },
     async count([target], entry) {
       return { ok: true, target, count: await resolveTarget(entry.page, target).count() };
