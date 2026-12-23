@@ -20,7 +20,7 @@ All steps go on one branch, `feat/57/unattended-implementation-criteria`, and in
 | Q5  | `run-task-checks` keeps QA without specs (PR, branch, bug)         | Drop it. Users lose a feature                                            |
 | Q6  | `run-task-checks` runs a mutation check in a temporary worktree    | No check. A weak test then passes                                        |
 | Q7  | Version 8.0.0, without #44 C6                             | Include C6                                                               |
-| Q8  | The chain command is `/deliver`                           | `ship`. A built-in skill has that name                                   |
+| Q8  | The command for the two loops is `/build-feature` (revision 5). It covers the full branch, also for a bugfix, refactor or migration | `/deliver`: it does not push or release. `/build`: it can mean "compile". `/build-tasks`: too similar to `implement`. `ship`: a built-in skill has that name |
 | Q9  | One branch and one pull request                           | A child issue and pull request for each step. Too much overhead          |
 | Q10 | The skill that runs the checks is `run-task-checks` (revision 5) | `verify`: Claude Code has a bundled skill with that name. `verify-criteria`: the skill verifies the work, not the criteria |
 | Q11 | Input data has its own `Input:` line (revision 2)         | Inside `GIVEN`. A script cannot check it, and checklists have no `GIVEN` |
@@ -42,7 +42,7 @@ All steps go on one branch, `feat/57/unattended-implementation-criteria`, and in
 | 2    | Phases 1–4 produce the linked criteria, tasks and task checks  | The `check-criteria.sh` tests pass                         |
 | 3    | `run-task-checks` replaces `plan-qa` and `execute-qa`                         | The moved driver tests pass, and no file names an old skill |
 | 4    | Unattended `implement` and `review`, criteria protection             | The `chain.sh` tests pass                                  |
-| 5    | #50, #51, then the two loops, `/deliver`, report, version 8.0.0      | A run on a disposable example ends with a report           |
+| 5    | #50, #51, then the two loops, `/build-feature`, report, version 8.0.0      | A run on a disposable example ends with a report           |
 
 Each step has its own session and commits. Each session starts with a short plan that you confirm. Review the diff of a step before the next step starts.
 
@@ -94,7 +94,7 @@ Each phase has one purpose. A phase does not repeat or change the content of ano
 `generate-task-checks` is a separate skill, so these rules prevent a skip:
 
 1. `generate-tasks` ends with the exact command for Phase 4.
-2. `/deliver` refuses to start without an approved list that covers each task.
+2. `/build-feature` refuses to start without an approved list that covers each task.
 3. If REQ, ARCH or TASKS changes after approval, the approval is no longer valid. Run Phase 4 again for the changed parts.
 
 Run Phase 4 in a new session. It then reads only the files, and an unclear task becomes visible before `implement`.
@@ -188,7 +188,7 @@ The table is in REQ. With no REQ, it is in ARCH next to "Inferred Requirements".
 
 ## 5. Protection of the criteria
 
-`/deliver` commits the approved artifacts as `chore(<N>): approve plan`. The script compares the current files with that commit.
+`/build-feature` commits the approved artifacts as `chore(<N>): approve plan`. The script compares the current files with that commit.
 
 | Frozen    | Can change                                          |
 | --------- | --------------------------------------------------- |
@@ -199,7 +199,7 @@ The script detects an edit and stops the run. It cannot prevent the edit, and it
 
 ## 6. Chain control (steps 4 and 5)
 
-`/deliver <ARCH>` runs in the main agent. `chain.sh` derives the state from files and git, so a context compaction loses nothing.
+`/build-feature <ARCH>` runs in the main agent. `chain.sh` derives the state from files and git, so a context compaction loses nothing.
 
 | Command            | Effect                                                                  |
 | ------------------ | ----------------------------------------------------------------------- |
@@ -302,8 +302,8 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | `generate-task-checks/{SKILL.md,artifact-template.md}`               | 2    |
 | `generate-task-checks/check-criteria.sh`, `tests/check-criteria.test.sh`. `generate-tasks` uses the same script | 2    |
 | `run-task-checks/SKILL.md`, `run-task-checks/artifact-template.md`                   | 3    |
-| `deliver/chain.sh`, `tests/chain.test.sh`                          | 4    |
-| `deliver/SKILL.md` | 5 |
+| `build-feature/chain.sh`, `tests/chain.test.sh`                          | 4    |
+| `build-feature/SKILL.md` | 5 |
 | `review/save-report.sh`, `tests/save-report.test.sh` (#51) | 5 |
 
 ### Moved and deleted
@@ -350,7 +350,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | Area                               | Risk | Why                                      | Mitigation                                                       |
 | ---------------------------------- | ---- | ---------------------------------------- | ---------------------------------------------------------------- |
 | Users of `/plan-qa`, `/execute-qa` | H    | The commands are removed                 | Major version, changelog, old QA plans stay readable by `run-task-checks` |
-| Old REQ and TASKS files            | M    | They have no Criteria table              | Manual skills still accept them. `/deliver` refuses them         |
+| Old REQ and TASKS files            | M    | They have no Criteria table              | Manual skills still accept them. `/build-feature` refuses them         |
 | Unattended commits                 | M    | No person sees each one                  | One commit for each task and fix, no push                        |
 | Cost and time of a run             | M    | A verifier for each task, and two loops  | Accepted (Q19). Report the number of rounds and subagents        |
 | One large pull request | M | Late review finds errors late | Review each step before the next |
@@ -358,7 +358,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 
 | Failure                              | Response                                         |
 | ------------------------------------ | ------------------------------------------------ |
-| The session stops in the middle      | `/deliver` again. `chain.sh next` finds the step |
+| The session stops in the middle      | `/build-feature` again. `chain.sh next` finds the step |
 | The app or env fails during `run-task-checks` | Status `INCOMPLETE` with the reason. Never PASS  |
 | A review check returns nothing       | Retry one time, then `INCOMPLETE` (current rule) |
 | The agent edits a criterion or a check | `chain.sh check` stops the run                   |
@@ -366,11 +366,11 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 
 ## 11. Out of scope
 
-- Push, pull request creation and every remote action by `/deliver`.
+- Push, pull request creation and every remote action by `/build-feature`.
 - The #44 items in the "keeps" column of section 3.
 - Parallel tasks.
 - A limit on plan size.
-- A lessons file that turns each escaped defect into a permanent check. Make it a separate issue after some `/deliver` runs give real lessons.
+- A lessons file that turns each escaped defect into a permanent check. Make it a separate issue after some `/build-feature` runs give real lessons.
 
 ## 12. Revision 2: ideas from Anthropic (2026-12-23)
 
