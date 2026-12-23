@@ -5,7 +5,7 @@
 > **Phase:** 2 of 5 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** final, approved on 2026-12-23. No skill is changed yet.
+> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. No skill is changed yet.
 
 All steps go on one branch, `feat/57/unattended-implementation-criteria`, and into one pull request. There are no child issues. This file has no `Tasks:` row.
 
@@ -13,24 +13,27 @@ All steps go on one branch, `feat/57/unattended-implementation-criteria`, and in
 
 | #   | Decision                                                  | Rejected choice                                                          |
 | --- | --------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Q1  | Build `verify` before unattended `implement`              | The order in issue #57. `ui` tasks would have no judge between the steps |
+| Q1  | Build `verify-criteria` before unattended `implement`              | The order in issue #57. `ui` tasks would have no judge between the steps |
 | Q2  | A blocked task stops the run, and the run writes a report | Stash its edits and continue. Git state is more complex                  |
 | Q3  | The fix loop fixes failed cases, Critical, High, Medium   | Only Critical and High. More manual work                                 |
 | Q4  | A script keeps the chain state, and the agent follows it  | Prose only. A driver that starts `claude -p`                             |
-| Q5  | `verify` keeps QA without specs (PR, branch, bug)         | Drop it. Users lose a feature                                            |
-| Q6  | `verify` runs a mutation check in a temporary worktree    | No check. A weak test then passes                                        |
+| Q5  | `verify-criteria` keeps QA without specs (PR, branch, bug)         | Drop it. Users lose a feature                                            |
+| Q6  | `verify-criteria` runs a mutation check in a temporary worktree    | No check. A weak test then passes                                        |
 | Q7  | Version 8.0.0, without #44 C6                             | Include C6                                                               |
 | Q8  | The chain command is `/deliver`                           | `ship`. A built-in skill has that name                                   |
 | Q9  | One branch and one pull request                           | A child issue and pull request for each step. Too much overhead          |
+| Q10 | The skill name is `verify-criteria` (revision 2)          | The short name. Claude Code has a bundled skill with that name           |
+| Q11 | Input data has its own `Input:` line (revision 2)         | Inside `GIVEN`. A script cannot check it, and checklists have no `GIVEN` |
+| Q12 | A cold read tests the requirements before Phase 2 (revision 2) | Only the plan challenge. It finds an unclear requirement too late   |
 
 ### Steps
 
 | Step | Content                                                              | Done when                                                  |
 | ---- | -------------------------------------------------------------------- | ---------------------------------------------------------- |
 | 0    | This architecture                                                    | Approved                                                   |
-| 1    | Criterion format                                                     | The format is in `docs/criterion-format.md`                |
+| 1    | Criterion format                                                     | Done. The format is in `docs/criterion-format.md`          |
 | 2    | Phases 1–3 produce criteria                                          | The `check-criteria.sh` tests pass                         |
-| 3    | `verify` replaces `plan-qa` and `execute-qa`                         | The moved driver tests pass, and no file names an old skill |
+| 3    | `verify-criteria` replaces `plan-qa` and `execute-qa`                         | The moved driver tests pass, and no file names an old skill |
 | 4    | Unattended `implement` and `review`, criteria protection             | The `chain.sh` tests pass                                  |
 | 5    | #50, #51, then fix loop, `/deliver`, report, version 8.0.0           | A run on a disposable example ends with a report           |
 
@@ -38,17 +41,17 @@ Each step has its own session and commits. Each session starts with a short plan
 
 ## 2. Summary
 
-Phases 1–3 write one table of criteria and one case for each criterion. The developer approves the plan one time, and a script records that commit. After that, the main agent runs `implement`, `review`, `verify` and at most 2 fix rounds. The run ends with one report.
+Phases 1–3 write one table of criteria and one case for each criterion. The developer approves the plan one time, and a script records that commit. After that, the main agent runs `implement`, `review`, `verify-criteria` and at most 2 fix rounds. The run ends with one report.
 
 ```
  Developer, interactive
  REQ --> ARCH --> TASKS --> plan challenge --> approve
                                                   |
  Agent, unattended                                v
- implement --> review --> verify --> findings? --no--> report
-                 ^                       |              ^
-                 |                      yes             |
-                 +-------- fix <---------+      (also after 2 rounds)
+ implement --> review --> verify-criteria --> findings? --no--> report
+                 ^                                |              ^
+                 |                               yes             |
+                 +------------- fix <-------------+      (also after 2 rounds)
 ```
 
 ## 3. Scope from #44 (agreed 2026-12-23)
@@ -57,8 +60,8 @@ Phases 1–3 write one table of criteria and one case for each criterion. The de
 | -------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | F6 amendments        | The record of each decision, in TASKS. You confirm one time, in the final report | Footprint guard, drift indicator                                |
 | F8 `/address-review` | Triage, fix, "Resolution" section                                                | PR comments, issues for deferred findings, pane, early findings |
-| F9 live QA board     | Nothing                                                                          | All. It reads `verify` results                                  |
-| F2, F7               | Nothing                                                                          | All. They read `verify` results, not QA results                 |
+| F9 live QA board     | Nothing                                                                          | All. It reads `verify-criteria` results                                  |
+| F2, F7               | Nothing                                                                          | All. They read `verify-criteria` results, not QA results                 |
 | Companion signals    | The rule changes: a suggested case enters through `generate-tasks`               | The signals                                                     |
 
 #57 also fixes #50 (report names collide) and #51 (report write not enforced). Both are part of step 5, before the fix loop.
@@ -74,25 +77,45 @@ One row is one observable result. The tiers come from `plan-qa`.
 | ---- | ------ | ------ | --------------------------------------- | -------------------------------- |
 | R1.1 | R1     | assert | A duplicate email returns status 409    | —                                |
 | R1.2 | R1     | assert | The response body names the email field | —                                |
-| R2.1 | R2     | judge  | The error tells the user what to do     | Pass if it names one next action |
+| R1.3 | R1     | assert | A duplicate email creates no account    | —                                |
+| R2.1 | R2     | judge  | The error tells the user what to do     | Pass if it names one next action, such as "Sign in instead". Fail if it only states the problem, such as "Invalid email" |
 ```
 
 | Rule      | Detail                                                                        |
 | --------- | ----------------------------------------------------------------------------- |
 | ID        | `<source ID>.<n>`. A source is a requirement (`R`, `N`) or an edge case (`E`) |
 | Tier      | `assert`, `judge` or `judge-visual`                                           |
-| Pass rule | Mandatory for `judge` and `judge-visual`. `—` for `assert`                    |
+| Pass rule | Mandatory for `judge` and `judge-visual`: `Pass if` and `Fail if`, each with one example. `—` for `assert` |
+| One property | A `judge` row has one property. Two properties are two rows                |
+| Negative row | Each `R` source has a row for what must not happen, or the REQ says why it has none |
+| Input     | Each case has an `Input:` line with the exact data. Write `Input: none` if it has none |
+| Stable ID | Do not reuse or renumber an ID after approval                                 |
 | Coverage  | Each source has 1 or more rows. Each row has 1 or more cases in TASKS         |
+
+`docs/` does not ship with the skills. `docs/criterion-format.md` is the maintainer reference, and each template contains the rules that it needs.
 
 The table is in REQ. With no REQ, it is in ARCH next to "Inferred Requirements". This covers the `for:` path. The bugfix path uses the REQ.
 
 | Phase               | Adds                                                                                                        | Gate before the next phase                                  |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `plan-requirements` | The Criteria table. It replaces the "Acceptance Criterion" column                                           | No source without a row. No `judge` row without a pass rule |
+| `plan-requirements` | The Criteria table. It replaces the "Acceptance Criterion" column                                           | No source without a row. No `judge` row without a pass rule. The cold read has no open question |
 | `plan-architecture` | A "Verification Access" section: how to observe, test data, env names, approved risky steps, operator steps | Each criterion has a way to observe it                      |
 | `generate-tasks`    | `_(verifies R1.1)_` and the input data on each scenario or checklist item                                   | `check-criteria.sh` passes, then the plan challenge         |
 
+**Interview.** The questions of `plan-qa` Phase B move to the phase that can answer them.
+
+| Question                                                     | Phase               |
+| ------------------------------------------------------------ | ------------------- |
+| "What would you do, in order, to convince yourself it works?" | `plan-requirements` |
+| "Give one result that you would accept, and one that you would reject" | `plan-requirements` |
+| "What must not happen?"                                      | `plan-requirements` |
+| Traps, state setup, test accounts, operator steps            | `plan-architecture` |
+
+**Cold read.** Before the REQ is final, a separate agent reads only the REQ. It does not see the conversation. For each criterion it writes one result that passes and one that fails. It also lists each question that it cannot answer. You compare its results with your intent. A difference shows an unclear criterion, and you correct the row. With no REQ, the cold read uses the ARCH.
+
 **Plan challenge.** A separate agent reads REQ, ARCH and TASKS. For each case it answers: "Which wrong code would pass this case?" It also looks for a result that a requirement states and no criterion row has. You resolve each answer before approval.
+
+**Approval sheet.** `/deliver` shows one page before you approve: the criteria, the pass rules, the risky steps, and the challenge answers. You approve this page and not three long files.
 
 ## 5. Protection of the criteria
 
@@ -129,7 +152,7 @@ Collaborative `/implement T<n>` does not change. Only autonomous runs change.
 
 | Stop today                            | Change                                                |
 | ------------------------------------- | ----------------------------------------------------- |
-| A `ui` task waits for confirmation    | Status `done` after evidence. `verify` judges it      |
+| A `ui` task waits for confirmation    | Status `done` after evidence. `verify-criteria` judges it      |
 | Ambiguity, or an unlisted file        | Decide, record in `## Decisions`, continue            |
 | The decision changes product behavior | Stop. A change to a criterion result is such a change |
 | Verification fails                    | 2 focused attempts, then `blocked` (today: 1)         |
@@ -140,14 +163,17 @@ Collaborative `/implement T<n>` does not change. Only autonomous runs change.
 
 A new `auto` argument skips the triage question. It runs each check, except when the diff makes its "When to skip" rule true. `test-coverage` always runs. The report lists each skip with its reason. Each check gets one rule: read only.
 
-### verify (replaces `plan-qa` and `execute-qa`)
+### verify-criteria (replaces `plan-qa` and `execute-qa`)
 
 A fresh subagent gets the artifacts and the diff command. It does not get the implementer's reasoning.
 
 1. Bind each case to selectors and commands. Write `specs/qa/QA-<N>-<slug>.md`.
 2. Quote each criterion exactly. `chain.sh check` compares the quotes.
 3. Run the cases with the current drivers, in one lane. Run only the tests that a case names.
-4. Judge `judge` and `judge-visual` rows against the written pass rule only.
+4. Judge `judge` and `judge-visual` rows against the written pass rule only. Judge one row at a time.
+   - Write the evidence before the verdict: the command and its output, or the screenshot path.
+   - A row that does not meet its rule is `FAIL`. The judge cannot excuse it as minor.
+   - If the evidence is not sufficient, the status is `UNKNOWN`. The run is then `INCOMPLETE`.
 5. Break each tested behavior in a temporary worktree. Its test must fail.
 6. Write `QA-RESULTS-<N>-<slug>.md`.
 
@@ -159,11 +185,11 @@ Each review report name gets a timestamp, so a second round does not overwrite t
 
 ### fix
 
-Each finding gets `fix`, `won't-fix` (with a reason) or `defer`. A failed case gets a test first, when a test can observe it. The fixes use the task modes. A "Resolution" section goes into the review report. Then `review` checks the changed findings again and `verify` runs again. A `won't-fix` on a Critical or High finding does not change the verdict to PASS.
+Each finding gets `fix`, `won't-fix` (with a reason) or `defer`. A failed case gets a test first, when a test can observe it. The fixes use the task modes. A "Resolution" section goes into the review report. Then `review` checks the changed findings again and `verify-criteria` runs again. A `won't-fix` on a Critical or High finding does not change the verdict to PASS.
 
 ### report
 
-`specs/reviews/RUN-<N>-<slug>.md`: verdict, decisions to confirm, open findings, operator steps as exact commands, paths to screenshots and clips. No push. No pull request.
+`specs/reviews/RUN-<N>-<slug>.md`, with the items that need you first: verdict, `UNKNOWN` rows, decisions to confirm, open findings, operator steps as exact commands, paths to screenshots and clips. No push. No pull request.
 
 ## 8. Change Footprint
 
@@ -175,7 +201,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | ------------------------------------------------------------------ | ---- |
 | `docs/criterion-format.md`                                         | 1    |
 | `generate-tasks/check-criteria.sh`, `tests/check-criteria.test.sh` | 2    |
-| `verify/SKILL.md`, `verify/artifact-template.md`                   | 3    |
+| `verify-criteria/SKILL.md`, `verify-criteria/artifact-template.md`                   | 3    |
 | `deliver/chain.sh`, `tests/chain.test.sh`                          | 4    |
 | `deliver/SKILL.md` | 5 |
 | `review/save-report.sh`, `tests/save-report.test.sh` (#51) | 5 |
@@ -184,16 +210,17 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 
 | Path                                                                | Step |
 | ------------------------------------------------------------------- | ---- |
-| `execute-qa/{qa-browser.mjs,qa-clips.mjs,qa.test.mjs}` to `verify/` | 3    |
+| `execute-qa/{qa-browser.mjs,qa-clips.mjs,qa.test.mjs}` to `verify-criteria/` | 3    |
 | Delete `plan-qa/` and `execute-qa/`                                 | 3    |
 
 ### Modified
 
 | Path                                                                                                           | Change                                           | Step |
 | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ---- |
-| `plan-requirements/{SKILL.md,artifact-template.md}`                                                            | Criteria table                                   | 2    |
+| `plan-requirements/{SKILL.md,artifact-template.md}`                                                            | Criteria table, interview questions, cold read   | 2    |
 | `plan-architecture/{SKILL.md,artifact-template.md}`                                                            | Verification Access, criteria with no REQ        | 2    |
-| `generate-tasks/{SKILL.md,artifact-template.md}`                                                               | Result IDs, gate, plan challenge, `## Decisions` | 2    |
+| `generate-tasks/{SKILL.md,artifact-template.md}`                                                               | Result IDs, `Input:` line, gate, plan challenge, `## Decisions` | 2    |
+| `review/sub-skills/requirement-coverage.md`                                                                    | Read the Criteria table and `R1.1` tags          | 2    |
 | `implement/{SKILL.md,modes/ui.md}`, `review/SKILL.md`, `plan-architecture/SKILL.md`, `generate-tasks/SKILL.md` | New skill names and driver path                  | 3    |
 | `archive-issue/SKILL.md`, `README.md`, `dev-pipeline/README.md`, `CLAUDE.md`, `docs/skill-refactor-guide.md`   | New skill names and test path                    | 3    |
 | `implement/{SKILL.md,task-procedure.md,modes/ui.md}`                                                           | Unattended rules                                 | 4    |
@@ -213,7 +240,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | Weak `THEN`, missing input, unclear element | Criterion rows, input data, plan challenge                                   |
 | Skipped subagents and commits               | The approval grants both. `chain.sh check` detects a skip                    |
 | Visual baselines need a push                | The agent cannot push. It goes into the report as an operator step           |
-| Self-chosen mutation checks                 | `verify` chooses them                                                        |
+| Self-chosen mutation checks                 | `verify-criteria` chooses them                                                        |
 | Duplication                                 | The `review` code quality check, then the fix loop. No new pass              |
 | 23 tasks in one PR                          | Not solved here                                                              |
 
@@ -221,7 +248,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 
 | Area                               | Risk | Why                                      | Mitigation                                                       |
 | ---------------------------------- | ---- | ---------------------------------------- | ---------------------------------------------------------------- |
-| Users of `/plan-qa`, `/execute-qa` | H    | The commands are removed                 | Major version, changelog, old QA plans stay readable by `verify` |
+| Users of `/plan-qa`, `/execute-qa` | H    | The commands are removed                 | Major version, changelog, old QA plans stay readable by `verify-criteria` |
 | Old REQ and TASKS files            | M    | They have no Criteria table              | Manual skills still accept them. `/deliver` refuses them         |
 | Unattended commits                 | M    | No person sees each one                  | One commit for each task and fix, no push                        |
 | Cost and time of a run             | M    | Challenge, judge, mutations and 2 rounds | Report the number of rounds and subagents                        |
@@ -231,7 +258,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | Failure                              | Response                                         |
 | ------------------------------------ | ------------------------------------------------ |
 | The session stops in the middle      | `/deliver` again. `chain.sh next` finds the step |
-| The app or env fails during `verify` | Status `INCOMPLETE` with the reason. Never PASS  |
+| The app or env fails during `verify-criteria` | Status `INCOMPLETE` with the reason. Never PASS  |
 | A review check returns nothing       | Retry one time, then `INCOMPLETE` (current rule) |
 | The agent edits a criterion          | `chain.sh check` stops the run                   |
 | Round 2 still has findings           | Stop. The report lists them. Verdict FAIL        |
@@ -242,3 +269,32 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 - The #44 items in the "keeps" column of section 3.
 - Parallel tasks.
 - A limit on plan size.
+- A lessons file that turns each escaped defect into a permanent check. Make it a separate issue after some `/deliver` runs give real lessons.
+
+## 12. Revision 2: ideas from Anthropic (2026-12-23)
+
+"Read" means that the source page was read. "Second-hand" means a summary only.
+
+| Idea                                                              | Source                 | Use here                                 |
+| ----------------------------------------------------------------- | ---------------------- | ---------------------------------------- |
+| Two experts must reach the same verdict on a good task            | [Evals][e], read       | Cold read                                |
+| Test where a behavior must occur, and where it must not           | [Evals][e], read       | Negative row                             |
+| One judge for each dimension, with "Unknown" as a permitted answer | [Evals][e], read      | One property for each row, `UNKNOWN`     |
+| An evaluator finds a real problem, then excuses it                | [Harness][h], read     | The judge cannot excuse a failed row     |
+| Examples with scores calibrate an evaluator                       | [Harness][h], read     | `Pass if` and `Fail if` with examples    |
+| Ask for evidence, not a statement of success                      | [Best practices][b], read | Evidence before the verdict           |
+| Claude interviews the user until it can write the spec            | [Best practices][b], read | Interview questions                   |
+| The bottleneck moves to the steps before and after the build      | [Playbook][p], read    | Approval sheet, report order             |
+| Each incident becomes a permanent check                           | [Playbook][p], second-hand | Out of scope for 8.0.0               |
+
+| Idea not used                                              | Reason                                                                  |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Generator and evaluator agree on "done" before each sprint | Decision 2: the implementer does not set criteria                       |
+| Criteria in JSON, because a model changes JSON less often  | You must read the table. `chain.sh check` detects an edit               |
+| 3 fix rounds (second-hand)                                 | You decided on 2                                                        |
+| A Stop hook that enforces the chain                        | It works only in Claude Code. Examine it again if a run skips steps     |
+
+[e]: https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+[h]: https://www.anthropic.com/engineering/harness-design-long-running-apps
+[b]: https://code.claude.com/docs/en/best-practices
+[p]: https://claude.com/resources/articles/the-ai-native-sdlc-playbook
