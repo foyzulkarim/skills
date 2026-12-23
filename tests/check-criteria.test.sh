@@ -401,6 +401,10 @@ t 'case with a tag and no ID'
 edit "$TASKS" '- **T1.2 ignores letter case**' '- **ignores letter case**'
 check 1 --tasks-only; says 'T1: a case with a `verifies` tag has no ID such as T1.1'
 
+t 'checklist item with no list marker'
+edit "$TASKS" '- **T2.1 the error below the email field**' '**T2.1 the error below the email field**'
+check 1 --tasks-only; says 'T2: a `verifies` tag is not in a list item. A case starts with `- **T2.1 `'
+
 t 'duplicated case ID'
 edit "$TASKS" '- **T1.2 ignores letter case**' '- **T1.1 ignores letter case**'
 check 1 --tasks-only; says 'T1.1: the case ID is duplicated'
@@ -515,6 +519,10 @@ check 0 --no-challenge-log
 t 'resolution that is not one of the four'
 edit "$QA" '| covered by C2.1 |' '| looks fine |'
 check 1; says 'challenge log row 3: the resolution is not one of'
+
+t 'resolution names a check that is not in the list'
+edit "$QA" '| covered by C2.1 |' '| covered by C9.9 |'
+check 1; says 'challenge log row 3: the resolution names `C9.9`, which is not a check of the list'
 
 t 'requirement with no row in the challenge log'
 drop "$QA" '| 1 | R1 | C1.1 |'

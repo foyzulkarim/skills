@@ -91,7 +91,7 @@ Come back to the developer with a short summary of what the architecture asks fo
 
 ### 2. Anchor Each Task on the Change Footprint
 
-Before drafting tests, decide which slice of the Change Footprint each task owns. The Footprint is the scope contract — every task maps to a subset of it, and every Footprint entry must be claimed by some task by the time you're done. If an entry fits no task, that's a gap: add a task or send the developer back to plan-architecture. The section-by-section mapping is in Transformation Guidelines below.
+Before drafting tests, decide which slice of the Change Footprint each task owns. The Footprint is the scope contract — every task maps to a subset of it, and every New, Modified and Deleted entry must be claimed by some task by the time you're done. A "Touched but not changed" entry is never in a slice: it goes under "Must NOT modify". If an entry fits no task, that's a gap: add a task or send the developer back to plan-architecture. The section-by-section mapping is in Transformation Guidelines below.
 
 Write the slice as the exact paths of the Footprint rows, each in backticks. **One task owns a path.** When a second task changes the same file, the path stays in the slice of its owner, and the second task names it under `Also touches`, with the owner.
 

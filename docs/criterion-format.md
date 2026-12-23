@@ -323,7 +323,7 @@ The result of an operator row is also valid only for its commit. A later code ch
 - a criterion is in no task, or a task names an unknown criterion
 - a criterion that a task names has no case in that task
 - a tag names a criterion that its task does not name, uses a range such as `R1.1–R1.3`, or has a text that is not a criterion ID, such as `REQ edge case`
-- a case with a `verifies` tag has no ID, a duplicated ID, or an ID without its task number
+- a case with a `verifies` tag has no ID, a duplicated ID, or an ID without its task number, or the tag is not in a list item
 - a case with a `verifies` tag has no `Input:` line, or the line is empty
 
 Not with `--tasks-only`:
@@ -340,7 +340,7 @@ Not with `--tasks-only`:
 
 Not with `--tasks-only` or `--no-challenge-log`:
 
-- a row of the challenge log has no resolution, or a resolution that is not one of the four
+- a row of the challenge log has no resolution, or a resolution that is not one of the four, or a `covered by` or `added` resolution that names a check that is not in the list
 - an `R` or `N` source has no row in the challenge log
 
 The script checks form, not meaning. These checks need a reader:

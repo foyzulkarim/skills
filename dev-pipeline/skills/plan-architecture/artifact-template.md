@@ -96,7 +96,7 @@ vs modified in the existing system.]
 
 ## Change Footprint
 
-_The concrete answer to "where does this land in the codebase?" — produced during the Phase D2 walk. Write one exact path in backticks in each row: each task names these paths in its footprint slice, and a script compares them. A path in another repository starts with the name of that repository, such as `api:src/routes/profile.ts`. Each statement about existing code cites `file:line`._
+_The concrete answer to "where does this land in the codebase?" — produced during the Phase D2 walk. Write one exact path in backticks in each row: each task names the New, Modified and Deleted paths in its footprint slice, and a script compares them. Leave a table with no file empty, or omit the "Deleted / replaced" table: do not write a "None" row, because the script reads each row as a path. A path in another repository starts with the name of that repository, such as `api:src/routes/profile.ts`. Each statement about existing code cites `file:line`._
 
 ### New files / modules
 

@@ -11,7 +11,7 @@
 > **Priority:** [critical | high | medium | low]
 > **Depends on:** [T2, T3, or "None"]
 > **Satisfies:** [criterion IDs from the Criteria tables: R1.1, R1.2, E1.1, AC1 — criteria, not requirements]
-> **Footprint slice:** [the exact paths of the ARCH Change Footprint rows that this task owns, each in backticks — e.g., New: `src/auth/AuthService.ts`; Modified: `src/users/UserRepo.ts`. One task owns a path]
+> **Footprint slice:** [the exact paths of the New, Modified and Deleted rows of the ARCH Change Footprint that this task owns, each in backticks — e.g., New: `src/auth/AuthService.ts`; Modified: `src/users/UserRepo.ts`. One task owns a path]
 > **High-risk areas touched:** [Areas of Impact entries with M/H risk this task touches, or "None"]
 
 ### Description
@@ -108,14 +108,22 @@ testing inheritance — suggest a sequence here. Otherwise omit this section.]
 _For `ui` and `checklist` tasks, replace the `### Test Plan` section with
 `### Verification Checklist`: one item per line — **T[n].[m] [what to observe /
 command to run]** — expected: [the observation or output that counts as pass]
-_(verifies R2.1)_, with an `  - Input:` line below it. The case rules above
-apply to each item with a `verifies` tag. For `ui`
+_(verifies R2.1)_, with an `  - Input:` line below it, as in the example
+below. Each item is a list item that starts with `- **`, with no checkbox.
+The case rules above apply to each item with a `verifies` tag. For `ui`
 tasks, keep a short `#### Testable Seams` list (render, conditional states,
 handlers, a11y basics) that gets component tests. All other sections apply
 unchanged in every mode._
 
-_For `ui` and `checklist` tasks only, add this block directly below
-`### Verification Checklist`. Emit the heading and the table header, and
+```
+### Verification Checklist
+
+- **T2.1 [what to observe / command to run]** — expected: [the observation or output that counts as pass] _(verifies R2.1)_
+  - Input: [the exact data, or "none"]
+```
+
+_For `ui` and `checklist` tasks only, add this block directly below the last
+item of `### Verification Checklist`. Emit the heading and the table header, and
 leave the rows empty (the row below shows the format) — `/implement` fills one
 row per checklist item when the task is done, and `/review` reads it. Omit the block for `tdd` and `test-after` tasks: their tests
 are the evidence._

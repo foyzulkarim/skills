@@ -208,7 +208,7 @@ function flush_case(   i, j, tag, id, c, n, e, valid, label) {
   }
   label = (id != "") ? id : "T" item_task
   if (id == "") {
-    err(file, "T" item_task, "a case with a `verifies` tag has no ID such as T" item_task ".1: " short(item))
+    err(file, "T" item_task, "a case with a `verifies` tag has no ID such as T" item_task ".1. The item starts with `- **T" item_task ".1 `: " short(item))
   } else {
     n = id; sub(/^T/, "", n); sub(/\..*$/, "", n)
     if (n + 0 != item_task) err(file, id, "the case ID does not have the number of its task T" item_task)
@@ -267,6 +267,8 @@ function read_tasks(line,   v) {
     if (line ~ /^[ \t]+[^ \t]/) { item = item " " trim(line); return }
     flush_case()
   }
+  if (index(line, "_(verifies ") > 0)
+    err(file, "T" curtask, "a `verifies` tag is not in a list item. A case starts with `- **T" curtask ".1 `: " short(line))
 }
 
 function read_qa(line,   v, n, i, head) {
@@ -552,6 +554,8 @@ END {
         err(f_qa, "challenge log row " log_n[k], "the row has no resolution")
       else if (r !~ /^(covered by C[0-9]+\.[0-9]+|added C[0-9]+\.[0-9]+|corrected [A-Z]|accepted: .)/)
         err(f_qa, "challenge log row " log_n[k], "the resolution is not one of: `covered by C1.1`, `added C1.1`, `corrected R1.1`, `accepted: <reason>`")
+      else if (r ~ /^(covered by|added) / && match(r, /C[0-9]+\.[0-9]+/) && !(substr(r, RSTART, RLENGTH) in idcount))
+        err(f_qa, "challenge log row " log_n[k], "the resolution names `" substr(r, RSTART, RLENGTH) "`, which is not a check of the list")
     }
     for (i = 1; i <= nsrc; i++) {
       s = srclist[i]
