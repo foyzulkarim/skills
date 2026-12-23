@@ -656,6 +656,8 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | `review/sub-skills/requirement-coverage.md` | Read the Criteria table, `R1.1` tags, `Verifies:` lines and results. The `PENDING-OPERATOR` rule | 2 |
 | `review/sub-skills/{task-completion.md,_protocol.md}` | `Satisfies` in place of `Satisfies REQs`. In `task-completion.md`: the `PENDING-OPERATOR` rule | 2 |
 | `dev-pipeline/README.md` | Rows for `generate-task-checks` and `challenge-plan` | 2 |
+| `implement/task-procedure.md` | Read the Criteria table, and use the `Input:` line of a case | 2 |
+| `CLAUDE.md`, `AGENTS.md` | `tests/check-criteria.test.sh` in the lists of test commands | 2 |
 | `implement/{SKILL.md,modes/ui.md}`, `review/SKILL.md`, `plan-architecture/SKILL.md`, `generate-tasks/SKILL.md` | New skill names and driver path | 3 |
 | `archive-issue/SKILL.md`, `README.md`, `dev-pipeline/README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/skill-refactor-guide.md` | New skill names and test path, `QA-BINDINGS-<N>-*.md` row | 3 |
 | Plugin and marketplace manifests | The description names the new skill | 3 |
