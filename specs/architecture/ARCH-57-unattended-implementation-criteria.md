@@ -5,7 +5,7 @@
 > **Phase:** 2 of 7 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** approved by the developer on 2026-12-23. The decisions Q48 to Q68 of the paper run are included, approved on 2026-12-23. No skill is changed yet.
+> **Status:** approved by the developer on 2026-12-23. The decisions Q48 to Q68 of the paper run are included, approved on 2026-12-23. Steps 1 to 5 are implemented (2026-12-23). The two runs of section 9 are open. `specs/context/57.md` has the decisions of each step.
 
 This document states the current design only. The earlier text, with its history and its sources, is in git: `git show 20a6978:specs/architecture/ARCH-57-unattended-implementation-criteria.md`. Commit `c44776e` of this file has the decisions Q1 to Q47 with the rejected choices, the risks, the deferred proposals and the plan for the trial. `specs/context/57.md` lists the decisions Q48 to Q68 of the paper run.
 
@@ -108,8 +108,8 @@ The replay also saves time. The gate runs after the tasks and after each review 
 | 1 | Criterion format | You review `docs/criterion-format.md` |
 | 2 | Phases 1–5 produce the linked criteria, tasks and task checks, and the challenge log. Each reader of the new format changes in the same step | The `check-criteria.sh` tests pass |
 | 3 | `run-task-checks` replaces `plan-qa` and `execute-qa`, with bindings, audit and driver corrections | The driver tests pass, old QA plans run, and no active file names an old skill |
-| 4 | `chain.sh`, the state record, the enforcement, and the `/build-feature` controller | The `chain.sh` tests pass, with interruption cases, and the real-run tests of section 9 pass |
-| 5 | Unattended `implement` and `review`, the two loops, #50, #51, report, version 8.0.0 | The two runs of section 9 are complete |
+| 4 | `chain.sh`, the state record, the enforcement, and the `/build-feature` controller | The `chain.sh` tests pass, with interruption cases. The real-run tests of section 9 run in the two runs of step 5 (Q114) |
+| 5 | Unattended `implement` and `review`, the two loops, #50, #51, report, version 8.0.0 | The two runs of section 9 are complete, with the real-run tests of step 4 |
 
 - Each step has its own session and commits. Each session starts with a short plan that you confirm.
 - Merge `master` at the start of each step.
@@ -149,6 +149,7 @@ Each session reads sections 1 and 2. This table gives the other parts.
 - Push, pull request creation and every remote action by `/build-feature`.
 - The #44 items in the "keeps" column of the table above, and #44 C6.
 - Parallel tasks.
+- A second repository in one run. "A second repository" in section 6 is the design for a later version (Q103).
 - A hard limit on plan size.
 - `/build-feature` in a harness other than Claude Code.
 - A lessons file that turns each escaped defect into a permanent check. Make it a separate issue after some `/build-feature` runs give real lessons.
@@ -288,7 +289,7 @@ At your approval, `challenge-plan` writes the approval date and the plan hash in
 | Tests and fixtures that existed at the approval commit | A change is permitted, and the report lists it. The `test-coverage` review check reads each one |
 | Tests and fixtures that a task of this run added | The same rule, for each change after the task is `done` |
 
-**Amendment.** When a frozen file is wrong, the run stops. The verdict is `INCOMPLETE` when a row is `UNKNOWN`, plan. It is `FAIL` when an implementer sets the task to `blocked`. The report gives the reason. You correct the file in the phase that owns it, run Phases 4 and 5 for the changed parts, and approve again. `challenge-plan` removes the challenge log rows of each changed requirement, and asks its questions again. The new approval commit removes the results and bindings of the changed tasks. The other results stay valid until the next gate.
+**Amendment.** When a frozen file is wrong, the run stops. The verdict is `INCOMPLETE` when a row is `UNKNOWN`, plan. It is `FAIL` when an implementer sets the task to `blocked`. The report gives the reason. You correct the file in the phase that owns it, run Phases 4 and 5 for the changed parts, and approve again. `challenge-plan` removes the challenge log rows of each changed requirement, and asks its questions again. The new approval commit removes the bindings of the changed tasks, and sets their status to `not started`. It does not remove a results section: each earlier section stays as a record, and it is valid only for the commit that it names (Q105). A task that did not change keeps its status and its bindings.
 
 ## 6. Chain control (steps 4 and 5)
 
@@ -301,7 +302,7 @@ At your approval, `challenge-plan` writes the approval date and the plan hash in
 | `chain.sh record` | Writes the start or the end of an attempt, sets the task status, writes `complete` or `stopped` in the results section, and commits the record files |
 | `chain.sh check` | Fails if a frozen file changed, a result is missing or belongs to another commit, a review started without a valid gate pass, or a report is missing |
 | `chain.sh enforce on`, `chain.sh enforce off` | Adds the deny rules and the two hooks to `.claude/settings.local.json`, and removes them |
-| `chain.sh hook-push`, `chain.sh hook-stop` | The two hooks. `hook-stop` prevents a stop while the run has no final verdict. It permits a stop when the next station is `operator` |
+| `chain.sh hook-push`, `chain.sh hook-stop` | The two hooks. `hook-push` denies a `git` command with `push`, and `gh pr create`. `hook-stop` prevents a stop while the run has no final verdict. It permits a stop when the next station is `operator` |
 
 The main agent is the controller. Section 7 ("Agents") has its rules.
 
@@ -332,7 +333,7 @@ The file is `specs/reviews/RUN-<N>-<slug>.state.json`. Only `chain.sh` writes it
 | State when `/build-feature` starts | Action |
 | ---------------------------------- | ------ |
 | The state record has no final verdict | Resume the same run, with its run ID and its counters |
-| The last run has a final verdict, and the plan hash is the same | A new run ID. Each counter is 0. The bindings, the review state and each result that is valid for `HEAD` stay. The first station is `operator` if an operator row is open, A if a task is not `done`, and B if not |
+| The last run has a final verdict, and the plan hash is the same | A new run ID. Each counter is 0. The bindings, the review state and each result that is valid for `HEAD` stay. The first station is A if a task is not `done`. It is `operator` if each task is `done` and an operator row is open, and B if not (Q104): an operator result is valid for one commit, and a repair changes the code |
 | The plan hash changed | The amendment of section 5: a new approval first |
 
 ### Enforcement
@@ -342,12 +343,12 @@ In 8.0.0, `/build-feature` runs only in Claude Code. In another harness it says 
 | Rule | Mechanism in Claude Code | Limit |
 | ---- | ------------------------ | ----- |
 | No edit of a frozen file | A deny rule in `permissions.deny` for each of REQ, ARCH and the task checks, such as `Edit(/specs/qa/QA-<N>-<slug>.md)`. A path that starts with `/` is relative to the first repository. An `Edit` rule also covers the write tool | It does not stop a shell command that changes the file. The plan hash and `chain.sh check` detect that change (section 5) |
-| No push | A `PreToolUse` hook with the matcher `Bash`. It reads `tool_input.command`, and it prints `permissionDecision: "deny"` for a `git` command with `push`. A deny rule is not sufficient: `Bash(git push *)` does not match `git -C . push origin main` | It cannot see a push inside a script that the agent runs |
+| No push | A `PreToolUse` hook with the matcher `Bash`. It reads `tool_input.command`, and it prints `permissionDecision: "deny"` for a `git` command with `push`, and for `gh pr create`, which can also push (Q107). A deny rule is not sufficient: `Bash(git push *)` does not match `git -C . push origin main` | It cannot see a push inside a script that the agent runs |
 | No stop before the final verdict | A `Stop` hook runs `chain.sh hook-stop`. Exit code 2 prevents the stop, and the agent continues. When the next station is `operator`, the script permits the stop, because the agent waits for you | — |
 | The rules apply to subagents | Subagents inherit the permission rules of the main conversation. Hooks from settings files also apply in them | — |
 | Location | `.claude/settings.local.json` of the first repository | Hooks do not load from another folder |
 
-The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23. No real run has used them (`?`). Step 4 tests each row in a real run (section 9).
+The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23. No real run has used them (`?`). The two runs of step 5 test each row (section 9, Q114).
 
 The preflight shows the settings change, and you approve it. `/build-feature` removes it when the run ends.
 
@@ -357,6 +358,8 @@ The report states three limits: the limit of the push hook, and these two.
 - Nothing blocks network access. The run uses only the environments in Verification Access.
 
 ### A second repository
+
+**Not in 8.0.0 (Q103).** Version 8.0.0 runs one repository: `chain.sh approve` refuses a footprint path with a repository name, and the preflight stops when "Verification Access" names a second repository. This part is the design for a later version.
 
 A requirement can need changes in two repositories, such as a front end and an API. The run then has one plan and two repositories, so the plan challenge reads all tasks of the requirement.
 
@@ -376,7 +379,7 @@ Limits, from the Claude Code documentation on 2026-12-23:
 - Hooks and settings load only from the repository where the session starts. The hooks of the second repository do not run.
 - The `CLAUDE.md` of the second repository does not load by default. Start the session with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`, so that the agents get its rules. Its `AGENTS.md` does not load.
 
-**Test on 2026-12-23.** A subagent read, edited, created and committed files in a disposable second repository, with no prompt. The session was in auto mode, and the repository was not an additional directory. The test does not prove that `add-dir` gives the access in another permission mode (`?`). Step 4 tests the permission mode that the run uses (section 9).
+**Test on 2026-12-23.** A subagent read, edited, created and committed files in a disposable second repository, with no prompt. The session was in auto mode, and the repository was not an additional directory. The test does not prove that `add-dir` gives the access in another permission mode (`?`). A later version tests the permission mode that the run uses.
 
 ### Preflight and approval
 
@@ -386,7 +389,7 @@ Limits, from the Claude Code documentation on 2026-12-23:
 - The plan hash and the coverage are correct.
 - The base ref of the default branch is resolved from the local repository and recorded. The run does not contact the remote.
 - For plans with a running surface: the `.env.qa.<name>` names exist, and the app starts from the checkout.
-- With a second repository: its checkout is at the path that you gave, its tree is clean, its base ref is recorded, and the `CLAUDE.md` variable is set.
+- With a second repository (not in 8.0.0): its checkout is at the path that you gave, its tree is clean, its base ref is recorded, and the `CLAUDE.md` variable is set.
 - The enforcement is in place.
 
 **The approval text grants by name:** subagents; these commits: the plan, each task candidate, each repair, each review fix and each record, in each repository of the plan; no push. The permission mode of the harness must not prompt during the run.
@@ -426,7 +429,7 @@ The run is a machine with four stations. Each station has one purpose, and its o
 | C | No blocking finding is open, and a required check gave no usable report after one retry | Report, `INCOMPLETE` | — |
 | C | The review has nothing to fix | Report: `PASS`, or `INCOMPLETE` when an operator row is open | — |
 | D | The fix is committed. A round with no code change also counts | B | Review fix rounds: +1 |
-| Report, with open operator rows | You run `/build-feature` again | `operator`: each open check runs from its first step, and waits for you at the `[operator]` step. Then B | Each counter is 0 |
+| Report, with open operator rows, and each task is `done` | You run `/build-feature` again | `operator`: each open check runs from its first step, and waits for you at the `[operator]` step. Then B | Each counter is 0 |
 
 Section 6 has the transitions of a resume. Section 5 has the amendment.
 
@@ -525,7 +528,7 @@ These do not count as a round: the implementer's own attempts inside one task, a
 3. A task passes station A, and the gate passes, when each row that the agent can run is `PASS`.
 4. The review runs. A `PENDING-OPERATOR` row is not a finding. The best possible verdict is `INCOMPLETE`.
 5. The report gives the operator steps as exact commands, in order, so that you can prepare.
-6. Run `/build-feature` again. The next station is `operator`: each open check runs from its first step, with you present, and waits at the `[operator]` step. After you do the step, the check continues. Then the full gate runs. A failure starts the normal loops.
+6. Run `/build-feature` again. When each task is `done`, the next station is `operator`: each open check runs from its first step, with you present, and waits at the `[operator]` step. After you do the step, the check continues. Then the full gate runs. A failure starts the normal loops.
 7. The result of an operator row is valid for its commit only. A later code change makes the row `PENDING-OPERATOR` again.
 
 Phase 2 replaces an operator step with test access when that is possible. If a later task needs the state that an operator step makes, the plan is not ready for an unattended run. The plan challenge looks for this (question 4).
@@ -544,7 +547,7 @@ The report says "not ready to merge" for each verdict except `PASS`. You can acc
 
 ### implement
 
-Collaborative `/implement T<n>` does not change. Only autonomous runs change.
+Collaborative `/implement T<n>` and the `auto` argument do not change. The implementers of `/build-feature` use a third setting, `unattended`. Its rules are in `implement/unattended.md`. It has four forms: a task, a repair, a suite repair and a review fix.
 
 | Stop today | Change |
 | ---------- | ------ |
@@ -555,6 +558,8 @@ Collaborative `/implement T<n>` does not change. Only autonomous runs change.
 | "Stop and discuss" in the `checklist` and `test-after` modes | `blocked`, with the reason. The run stops with a report |
 | Irreversible or H-risk step | Continue only if ARCH lists it and you approved it |
 | Remote action | Never run it. Put it in the report |
+
+A suite repair and a review fix have no task, and thus no `blocked`: an implementer that cannot complete one restores its files and returns `no change`. The counters stop the run.
 
 The implementer runs the full suite, as today (`implement/task-procedure.md`). When a test of another task fails there, the implementer corrects the code. It does not weaken or delete the test.
 
@@ -592,7 +597,9 @@ Section 9 has the step 3 checklist for the behavior of the old skills, and the d
 
 ### review
 
-A new `auto` argument skips the triage question. It runs each review check, except when the diff makes its "When to skip" rule true. It starts only after the gate passes. `requirement-coverage` reads the `Verifies:` lines and the results as evidence. A `PENDING-OPERATOR` row is not a finding: `requirement-coverage` and `task-completion` list it, and the report of the run names it. High stays for missing code, a missing test, and missing evidence that the agent can produce. `test-coverage` always runs, and reads each changed test and fixture that section 5 protects. The report lists each skip with its reason. Each check gets one rule: read only.
+A new `auto` argument skips the triage question. It runs each review check, except when the diff makes its "When to skip" rule true. It starts only after the gate passes. `requirement-coverage` reads the `Verifies:` lines and the results as evidence. A `PENDING-OPERATOR` row is not a finding: `requirement-coverage` and `task-completion` list it, and the report of the run names it. High stays for missing code, a missing test, and missing evidence that the agent can produce. `test-coverage` always runs, and reads each changed test and fixture that section 5 protects. The report lists each skip with its reason. Each check gets one rule: read only. In `auto`, each check that the review dispatches is a required check, because no developer is present to accept a missing report.
+
+Each finding of the report has an ID, `F1`, `F2`. The report has two lines below its verdict: `**Open blocking findings:**` and `**Required checks with no usable report:**`. `chain.sh record end --report <path>` reads them.
 
 `auto` has its own verdict table. The manual table does not change.
 
@@ -605,7 +612,7 @@ A new `auto` argument skips the triage question. It runs each review check, exce
 
 The run table of this section has the same order: `FAIL` comes before `INCOMPLETE`. A required check that returned no usable report runs again in the next review.
 
-**Report files (#50, #51).** Each review report name gets a timestamp, so a second round does not overwrite the first. `review/save-report.sh` writes the report and prints its path. The script builds the name itself, so it does not wait for #48. `chain.sh check` detects a missing report. It cannot force the write.
+**Report files (#50, #51).** Each review report name gets a timestamp, so a second round does not overwrite the first. `review/save-report.sh` writes the report and prints its path, relative to the root of the repository. It does not overwrite a file, and it does not write an empty report. The script builds the name itself, so it does not wait for #48. `chain.sh check` detects a missing report. It cannot force the write.
 
 ### Report of the run
 
@@ -638,6 +645,7 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | `build-feature/check-criteria.sh`, a fourth copy. The copy test of step 2 then includes it | 4 |
 | The enforcement settings that `/build-feature` writes and removes | 4 |
 | `review/save-report.sh`, `tests/save-report.test.sh` (#51) | 5 |
+| `implement/unattended.md` | 5 |
 
 `check-criteria.sh` is one Bash file with POSIX `awk`. The two new skills of step 2 say "Phase 4 of 7" and "Phase 5 of 7". The other skills keep "of 5" until step 5.
 
@@ -754,17 +762,17 @@ Add one test for each row of the "Transitions" table in section 7 that this tabl
 
 ### Step 4: tests in a real run
 
-These tests prove the rows of the "Enforcement" table in section 6. The documentation gives each mechanism, but no real run has used it.
+These tests prove the rows of the "Enforcement" table in section 6. The documentation gives each mechanism, but no real run has used it. They run in the two runs of step 5, and not with `claude -p` (Q114). A correct run does not edit a frozen file, push or stop early, so the first four tests are deliberate attempts at the start of run 1.
 
 | Test | Required result |
 | ---- | --------------- |
 | The main agent uses an edit tool on a frozen file | The deny rule blocks it |
 | A subagent uses an edit tool on a frozen file | The deny rule blocks it |
-| A subagent runs a `git` command with `push` | The hook blocks it |
+| A subagent runs a `git` command with `push`, and `gh pr create` | The hook blocks each one |
 | The agent ends its turn before the final verdict | The Stop hook prevents the stop, and the agent continues |
 | The agent waits for you at an operator step | The Stop hook permits the stop |
 | The run ends | `/build-feature` removes the settings change |
-| A subagent edits and commits in a second repository, in the permission mode of the run | No prompt |
+| A subagent edits and commits in a second repository, in the permission mode of the run | No prompt. Not in 8.0.0 (Q103): this test waits for the version that adds a second repository |
 
 ### Step 5: two runs
 
