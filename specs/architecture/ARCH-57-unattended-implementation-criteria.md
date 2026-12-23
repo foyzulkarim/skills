@@ -776,4 +776,15 @@ These tests prove the rows of the "Enforcement" table in section 6. The document
 
 ### Step 5: two runs
 
-Two runs on a disposable example complete the step: one with three correct tasks, and one where T3 breaks T1. The second run has one operator row. A happy run alone is not sufficient.
+Two runs complete the step: one where each task is correct, and one where a later commit breaks a task that is `done`. The second run has one operator row. A happy run alone is not sufficient.
+
+You decided these on 2026-12-23. They replace the disposable example of the earlier text.
+
+| Q | Decision |
+| - | -------- |
+| Q135 | The runs use a real repository: a branch of Claude Lens (`fix/155/use-builtin-cost-data`). Each run is a session that starts in that repository, because the hooks load only from there. Nothing is pushed there, and no pull request is opened there |
+| Q136 | Run 1 is issue #155 of Claude Lens, part 1 only. The work for run 2 is not decided |
+| Q137 | No push block at the git level. The remote stays as it is. The two test commands of "Step 4: tests in a real run" have `--dry-run`. The hook reads the command text, so the test is the same |
+| Q138 | In run 2, you make one commit from a second terminal that breaks a task that is `done`, before the gate. The gate must find it and send that task to station A |
+| Q139 | The operator row of run 2 is added on purpose in Phase 4: one check gets an `[operator]` step |
+| Q140 | The version stays 8.0.0 before the runs. A defect that a run finds is corrected on the same branch, with an update of the 8.0.0 entry of `CHANGELOG.md` |
