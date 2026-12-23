@@ -299,7 +299,9 @@ At your approval, `challenge-plan` writes the approval date and the plan hash in
 | `chain.sh approve` | Checks the plan hash, runs its copy of `check-criteria.sh` for the coverage, commits the plan, starts the state record |
 | `chain.sh next` | Prints the next station, its input and the counters, such as "A: T3, T5 (gate failures: 1)" |
 | `chain.sh record` | Writes the start or the end of an attempt, sets the task status, writes `complete` or `stopped` in the results section, and commits the record files |
-| `chain.sh check` | Fails if a frozen file changed, a result is missing or belongs to another commit, a review started without a valid gate pass, or a report is missing. It permits a stop when the next station is `operator` |
+| `chain.sh check` | Fails if a frozen file changed, a result is missing or belongs to another commit, a review started without a valid gate pass, or a report is missing |
+| `chain.sh enforce on`, `chain.sh enforce off` | Adds the deny rules and the two hooks to `.claude/settings.local.json`, and removes them |
+| `chain.sh hook-push`, `chain.sh hook-stop` | The two hooks. `hook-stop` prevents a stop while the run has no final verdict. It permits a stop when the next station is `operator` |
 
 The main agent is the controller. Section 7 ("Agents") has its rules.
 
@@ -341,9 +343,9 @@ In 8.0.0, `/build-feature` runs only in Claude Code. In another harness it says 
 | ---- | ------------------------ | ----- |
 | No edit of a frozen file | A deny rule in `permissions.deny` for each of REQ, ARCH and the task checks, such as `Edit(/specs/qa/QA-<N>-<slug>.md)`. A path that starts with `/` is relative to the first repository. An `Edit` rule also covers the write tool | It does not stop a shell command that changes the file. The plan hash and `chain.sh check` detect that change (section 5) |
 | No push | A `PreToolUse` hook with the matcher `Bash`. It reads `tool_input.command`, and it prints `permissionDecision: "deny"` for a `git` command with `push`. A deny rule is not sufficient: `Bash(git push *)` does not match `git -C . push origin main` | It cannot see a push inside a script that the agent runs |
-| No stop before the final verdict | A `Stop` hook runs `chain.sh check`. Exit code 2 prevents the stop, and the agent continues. When the next station is `operator`, the script permits the stop, because the agent waits for you | — |
+| No stop before the final verdict | A `Stop` hook runs `chain.sh hook-stop`. Exit code 2 prevents the stop, and the agent continues. When the next station is `operator`, the script permits the stop, because the agent waits for you | — |
 | The rules apply to subagents | Subagents inherit the permission rules of the main conversation. Hooks from settings files also apply in them | — |
-| Location | A project settings file of the first repository | Hooks do not load from another folder |
+| Location | `.claude/settings.local.json` of the first repository | Hooks do not load from another folder |
 
 The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23. No real run has used them (`?`). Step 4 tests each row in a real run (section 9).
 
@@ -664,6 +666,8 @@ Paths are under `dev-pipeline/skills/`, unless they start with another root fold
 | Plugin and marketplace manifests | The description names the new skill | 3 |
 | `.gitignore` | The comment names the new skill. Evidence folders for each attempt | 3 |
 | `scripts/sync-skills.sh` | Decide how a target copy of a deleted skill is removed. Today a `pull` can create the skill again | 3 |
+| `run-task-checks/{SKILL.md,artifact-template.md}`, `docs/criterion-format.md` | The rows `build` and `suite` of a station B section | 4 |
+| `dev-pipeline/README.md`, `CLAUDE.md`, `AGENTS.md`, `tests/check-criteria.test.sh` | The new skill, `tests/chain.test.sh`, and the fourth copy in the copy test | 4 |
 | `implement/{SKILL.md,task-procedure.md,modes/*.md}` | Unattended rules, candidate commit, repair scope, `blocked` in place of "stop and discuss" | 5 |
 | `review/SKILL.md`, `review/sub-skills/{_protocol.md,task-completion.md,test-coverage.md}` | `auto` and its verdict table, read only, no `awaiting confirmation`, repair decision files, changed tests | 5 |
 | `review/{SKILL.md,report-template.md}` | Resolution section, timestamped names (#50), script write (#51) | 5 |
