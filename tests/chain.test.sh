@@ -1082,7 +1082,7 @@ b_operator() {
 }
 t 'B: a second start with an open operator row gives operator, then B, then the report' b_operator
 
-b_operator_first() {
+b_a_first() {
   use appr
   task1
   task2
@@ -1092,9 +1092,10 @@ b_operator_first() {
   line 'verdict: FAIL'
   close_run
   ok approve "$ARCH"
-  line 'station: operator'
+  line 'station: A'
+  line 'tasks: T3'
 }
-t 'B: a second start gives operator before A when an operator row is open' b_operator_first
+t 'B: a second start gives A before operator when a task is not done' b_a_first
 
 b_resume_same_run() {
   use appr
@@ -1131,6 +1132,98 @@ b_resume_c() {
 }
 t 'B: a resume of a started review runs station C again' b_resume_c
 
+review_lines() { # $@ = lines of the review report. Starts station C. Sets rf.
+  start
+  rf="specs/reviews/REVIEW-9-dup-$(q .attempt.id).md"
+  printf '%s\n' '# Review' '' "$@" > "$rf"
+}
+OPEN='**Open blocking findings:**'
+UNUSABLE='**Required checks with no usable report:**'
+
+b_report_ids() {
+  use gated
+  review_lines "$OPEN F1 F3" "$UNUSABLE none"
+  ok record "$ARCH" end --report "$rf"
+  line 'station: D'
+  line 'findings: F1 F3'
+  is .review.unusable false
+}
+t 'B: the finding IDs of the review report give station D' b_report_ids
+
+b_report_commas() {
+  use gated
+  review_lines "$OPEN F1, F3,F4"
+  ok record "$ARCH" end --report "$rf" --open 'F4 F1 F3'
+  line 'findings: F1 F3 F4'
+}
+t 'B: a report line with commas is accepted, and --open can have another order' b_report_commas
+
+b_report_none() {
+  use gated_np
+  review_lines "$OPEN none" "$UNUSABLE none"
+  ok record "$ARCH" end --report "$rf"
+  line 'station: report'
+  line 'verdict: PASS'
+  line "data: review reports: $rf"
+}
+t 'B: a report line with none and no unusable check gives the verdict PASS' b_report_none
+
+b_report_unusable() {
+  use gated_np
+  review_lines "$OPEN none" "$UNUSABLE security, code-quality"
+  ok record "$ARCH" end --report "$rf"
+  line 'station: report'
+  line 'verdict: INCOMPLETE'
+  is .review.unusable true
+}
+t 'B: a check name in the report line of unusable checks gives INCOMPLETE' b_report_unusable
+
+c_next_lines() {
+  local base first
+  use gated
+  base=$(q .run.base_commit | cut -c 1-7)
+  ok next "$ARCH"
+  line "diff: git diff $base...HEAD"
+  line 'changed tests: none'
+  if printf '%s\n' "$out" | grep -q '^review report:'; then fail "the first review has a report: $out"; fi
+  review F1
+  first=$(q .review.commit | cut -c 1-7)
+  start
+  code tests/old.test.ts 'change a protected test'
+  end
+  gate
+  line 'station: C'
+  line "diff: git diff $first..HEAD"
+  line "review report: $(q .review.report)"
+  line 'changed tests: tests/old.test.ts'
+}
+t 'B: next of station C gives the diff, the last report and the changed tests' c_next_lines
+
+f_report_no_line() {
+  use gated
+  review_lines 'No findings line.'
+  refuses "no '**Open blocking findings:**' line" record "$ARCH" end --report "$rf"
+  has '--open'
+}
+t 'F: a report with no findings line and no --open makes record end refuse' f_report_no_line
+
+f_report_differs() {
+  use gated
+  review_lines "$OPEN F1 F3"
+  refuses "--open has 'F1', and the report has 'F1 F3'" record "$ARCH" end --report "$rf" --open F1
+  refuses "--open has 'none'" record "$ARCH" end --report "$rf" --open none
+}
+t 'F: --open that differs from the report makes record end refuse' f_report_differs
+
+f_report_bad_word() {
+  use gated
+  review_lines "$OPEN F1 and F3"
+  refuses 'must have finding IDs' record "$ARCH" end --report "$rf"
+  printf '%s\n' "$OPEN" > "$rf"
+  refuses 'must have finding IDs' record "$ARCH" end --report "$rf"
+}
+t 'F: a findings line with another word or no value makes record end refuse' f_report_bad_word
+
 # ---------------------------------------------------------------- C. push hook
 
 c_deny() {
@@ -1150,6 +1243,33 @@ c_allow() {
   allowed 'echo push'
 }
 t 'C: the hook permits commands that do not push' c_allow
+
+c_deny_pr() {
+  denied 'gh pr create'
+  denied 'gh pr create --fill'
+  denied 'gh pr new'
+  denied 'gh -R o/r pr create'
+  denied 'gh --repo o/r pr create'
+  denied 'gh --repo=o/r pr create'
+  denied 'gh pr -R o/r create'
+  denied 'cd x && gh pr create'
+  denied 'sudo gh pr create'
+  denied 'bash -c "gh pr create --fill"'
+  denied '/opt/homebrew/bin/gh pr create'
+  has 'does not open a pull request'
+}
+t 'C: the hook denies each form of gh pr create' c_deny_pr
+
+c_allow_gh() {
+  allowed 'gh pr view 59'
+  allowed 'gh pr list'
+  allowed 'gh pr diff'
+  allowed 'gh issue create'
+  allowed 'gh pr; create'
+  allowed 'echo gh pr create'
+  allowed 'git status'
+}
+t 'C: the hook permits gh commands that do not open a pull request' c_allow_gh
 
 # ---------------------------------------------------------------- D. Stop hook
 
@@ -1490,7 +1610,7 @@ f_other_records() {
 }
 t 'F: a record commit has only the record files of its own plan' f_other_records
 
-f_operator_then_a() { # T1 is done, T2 is blocked with an open operator row: the second start
+f_a_then_operator() { # T1 is done, T2 is blocked with an open operator row: the second start
   use appr
   task1
   start
@@ -1500,14 +1620,24 @@ f_operator_then_a() { # T1 is done, T2 is blocked with an open operator row: the
   line 'verdict: FAIL'
   close_run
   ok approve "$ARCH"
+  line 'station: A'
+  line 'tasks: T2'
+  task2
+  task3
+  gate
+  review none
+  line 'verdict: INCOMPLETE'
+  has "operator rows are open: $R22"
+  close_run
+  ok approve "$ARCH"
   line 'station: operator'
   start
   section operator "$R22 [operator]=PASS"
   bind C2.2
   end
-  line 'station: A'
+  line 'station: B'
 }
-t 'F: after the operator station, a task that is not done goes to station A' f_operator_then_a
+t 'F: a task that is not done goes first, and the next start gives operator when each task is done' f_a_then_operator
 
 f_second_repo() {
   use plan

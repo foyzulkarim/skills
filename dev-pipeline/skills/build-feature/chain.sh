@@ -25,11 +25,18 @@
 #             (--open "F1 F3", or --open none). --unusable: a required review
 #             check gave no usable report after one retry. At the station
 #             "report", end closes the run.
+#             At station C, the report can give the findings in a line
+#             "**Open blocking findings:** F1 F3" (or none). Then --open is not
+#             necessary, and when you give it, the two must have the same IDs. A
+#             line "**Required checks with no usable report:** <names>" with a value
+#             other than none is the same as --unusable.
 #   check     Fail if a frozen file changed, a result is missing or belongs to
 #             another commit, a review started without a valid gate pass, or a
 #             report is missing.
 #   enforce   on: add the deny rules and the two hooks to .claude/settings.local.json.
 #             off: remove them.
+#   hook-push Deny a command that pushes (git push) or that opens a pull request
+#             (gh pr create).
 #
 # Files (paths are relative to the root of the repository):
 #   specs/reviews/RUN-<N>-<slug>.state.json   the state record. Only this script writes it.
@@ -467,7 +474,7 @@ checks_to_run() {
 }
 
 print_next() {
-  local st kind t started id
+  local st kind t started id tests
   if [ "$(jget .final)" = true ]; then
     echo "station: none"
     echo "run: $(jget .run.id) ended with the verdict $(jget .verdict)"
@@ -519,9 +526,14 @@ print_next() {
     C)
       if [ "$(jget '.review.commit // ""')" = "" ]; then
         echo "review: the first review. The change set is the branch against $(jget .run.base_ref) ($(jget .run.base_commit | cut -c 1-7))"
+        echo "diff: git diff $(jget .run.base_commit | cut -c 1-7)...HEAD"
       else
         echo "review: the open findings ($(jget '.review.open | join(" ") | if . == "" then "none" else . end')), and each change since $(jget .review.commit | cut -c 1-7)"
+        echo "diff: git diff $(jget .review.commit | cut -c 1-7)..HEAD"
+        echo "review report: $(jget .review.report)"
       fi
+      tests=$(changed_tests | tr '\n' ' ' | sed 's/ $//')
+      echo "changed tests: ${tests:-none}"
       ;;
     D)
       echo "findings: $(jget '.review.open | join(" ")')"
@@ -536,6 +548,7 @@ print_next() {
       echo "data: open operator rows: $(open_operator_rows | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
       echo "data: bindings made again: $( { grep -c '^> \*\*Rebound:\*\*' "$bindings" 2> /dev/null || true; } | head -n 1)"
       echo "data: changed tests and fixtures: $(changed_tests | tr '\n' ' ')"
+      echo "data: review reports: $(jget '.review.reports // [] | join(" ") | if . == "" then "none" else . end')"
       echo "note: write the report file with a '**Verdict:** $(jget .verdict)' line, then run: record $arch end"
       ;;
   esac
@@ -586,7 +599,8 @@ new_run() { # $1 = approval commit, $2 = plan hash, $3 = base ref, $4 = base com
     | .verdict = null | .reason = null | .verdict_gate = false | .final = false
   ' --arg arch "$arch" --arg seq "$seq" --arg ac "$1" --arg hash "$2" --arg bref "$3" --arg bcommit "$4" \
     --arg aseq "$aseq" --arg queue "$queue"
-  if [ "$5" = later ] && [ -n "$(open_operator_rows)" ]; then
+  # An operator result is valid for one commit, so each task must be done first.
+  if [ "$5" = later ] && [ -z "$queue" ] && [ -n "$(open_operator_rows)" ]; then
     set_next operator "" "" "each open check runs from its first step, and waits for the developer at the [operator] step"
   else
     schedule_a
@@ -996,12 +1010,43 @@ end_b() {
   fi
 }
 
+# Print the value of the first line "**<label>:** <value>". Return 1 with no such line.
+report_line() { # $1 = report path, $2 = label
+  awk -v L="**$2:**" '
+    index($0, L) == 1 { v = substr($0, length(L) + 1); gsub(/\r/, "", v); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v); print v; found = 1; exit }
+    END { exit !found }
+  ' "$1"
+}
+
+# Print each word of a list with spaces or commas one time, one word on a line.
+words() { printf '%s\n' "$1" | tr ', \t' '\n\n\n' | awk 'NF && !seen[$0]++'; }
+
 end_c() { # $1 = report path, $2 = open IDs, $3 = unusable
-  local report=$1 open=$2 unusable=$3
-  [ -n "$report" ] || fail "give the review report: record $arch end --report <path> --open <IDs or none>"
+  local report=$1 open=$2 unusable=$3 value ids bad given
+  [ -n "$report" ] || fail "give the review report: record $arch end --report <path>"
   [ -f "$report" ] || fail "the review report does not exist: $report"
   case "$report" in specs/reviews/*) ;; *) fail "the review report must be in specs/reviews/: $report" ;; esac
-  [ -n "$open" ] || fail "give the open Critical, High and Medium findings: --open <IDs>, or --open none"
+  if value=$(report_line "$report" 'Open blocking findings'); then
+    ids=""
+    if [ "$value" != none ]; then
+      ids=$(words "$value" | tr '\n' ' ' | sed 's/ $//')
+      bad=$(words "$value" | grep -Ev '^F[0-9]+$' | tr '\n' ' ' | sed 's/ $//' || true)
+      if [ -z "$ids" ] || [ -n "$bad" ]; then
+        fail "the '**Open blocking findings:**' line of $report must have finding IDs such as F1, or none. It has: '$value'"
+      fi
+    fi
+    if [ -n "$open" ]; then
+      given=$open
+      [ "$given" != none ] || given=""
+      [ "$(words "$given" | sort)" = "$(words "$ids" | sort)" ] ||
+        fail "--open and the review report are different: --open has '$open', and the report has '$value'. Correct the report, or do not give --open"
+    fi
+    open=${ids:-none}
+  fi
+  [ -n "$open" ] || fail "the review report has no '**Open blocking findings:**' line: $report. Add the line to the report, or give the open Critical, High and Medium findings: --open <IDs>, or --open none"
+  if value=$(report_line "$report" 'Required checks with no usable report') && [ "$value" != none ]; then
+    unusable=true
+  fi
   [ "$open" != none ] || open=""
   gate_valid || fail "the code changed during the review. No gate pass is valid for HEAD. Run: next $arch"
   close_attempt complete
@@ -1129,7 +1174,7 @@ cmd_enforce() {
       ' "$settings" > "$tmpd/settings"
       cat "$tmpd/settings" > "$settings"
       cat "$tmpd/side" > "$side"
-      echo "enforce: on. $settings has the deny rules for the frozen files, the push hook and the Stop hook"
+      echo "enforce: on. $settings has the deny rules for the frozen files, the hook for a push or a pull request, and the Stop hook"
       git check-ignore -q "$settings" || echo "enforce: warning: git does not ignore $settings. Do not commit it"
       ;;
     off)
@@ -1170,14 +1215,20 @@ cmd_enforce() {
   esac
 }
 
-# True if the command text runs git with the subcommand push. The text is read
+# True if the command text runs git with the subcommand push, or gh with the
+# subcommand pr create (alias: pr new). The text is read
 # as a shell reads it: quotes, command separators, wrappers such as sudo and
-# xargs, and a command string of bash -c or eval. A push inside a script file,
-# or through a git alias, is not visible.
-is_git_push() {
+# xargs, and a command string of bash -c or eval. A command inside a script
+# file, or through a git or gh alias, is not visible.
+is_push() {
   printf '%s' "$1" | awk -v SQ="'" '
     function base(x) { sub(/^.*\//, "", x); return x }
     function flush_tok() { if (have) tok[++nt] = cur; cur = ""; have = 0 }
+    # The index of the next word of gh that is not a flag or the value of -R.
+    function gh_word(j) {
+      while (j <= nt && tok[j] ~ /^-/) j += (tok[j] == "-R" || tok[j] == "--repo") ? 2 : 1
+      return j
+    }
     function end_seg(   i, j, b) {
       flush_tok()
       i = 1
@@ -1194,13 +1245,21 @@ is_git_push() {
           if (j <= nt && tok[j] == "push") found = 1
           break
         }
+        if (b == "gh") {
+          j = gh_word(i + 1)
+          if (j <= nt && tok[j] == "pr") {
+            j = gh_word(j + 1)
+            if (j <= nt && (tok[j] == "create" || tok[j] == "new")) found = 1
+          }
+          break
+        }
         if (b ~ /^(bash|sh|zsh|dash|ksh|eval)$/) {
           for (j = i + 1; j <= nt; j++) if (tok[j] !~ /^-/) queue[++qn] = tok[j]
           break
         }
         if (b ~ /^(sudo|env|command|builtin|exec|nohup|time|xargs|nice|timeout|stdbuf|if|then|else|elif|do|while|until|!)$/) {
           i++
-          while (i <= nt && base(tok[i]) !~ /^(git|bash|sh|zsh|dash|ksh|eval)$/) i++
+          while (i <= nt && base(tok[i]) !~ /^(git|gh|bash|sh|zsh|dash|ksh|eval)$/) i++
           continue
         }
         break
@@ -1241,8 +1300,8 @@ cmd_hook_push() {
   local input cmd
   input=$(cat)
   cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2> /dev/null) || cmd=""
-  if is_git_push "$cmd"; then
-    jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "A /build-feature run does not push. The developer pushes after the run."}}'
+  if is_push "$cmd"; then
+    jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "A /build-feature run does not push and does not open a pull request. The developer does that after the run."}}'
   fi
   exit 0
 }
