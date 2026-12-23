@@ -5,7 +5,7 @@
 > **Phase:** 2 of 5 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** revision 1 approved on 2026-12-23. Revision 2 (section 12) approved on 2026-12-23. Revision 3 (Q13, Q14) and revisions 4 to 7 (Q8, Q10, Q15 to Q20: four phases, two loops, names) record the developer's design of 2026-12-23. No skill is changed yet.
+> **Status:** final. Revision 7 approved by the developer on 2026-12-23. The decisions table shows the revision of each later decision. No skill is changed yet.
 
 All steps go on one branch, `feat/57/unattended-implementation-criteria`, and into one pull request. There are no child issues. This file has no `Tasks:` row.
 
