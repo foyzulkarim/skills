@@ -13,7 +13,7 @@ Three principles govern everything below:
 
 1. **Audience: the whole team, cold.** The REQ is what a PM hands to the team before sprint planning. Any teammate — IC, QA, lead — who was *not* in this conversation must be able to read it end-to-end and walk into sprint planning with full context.
 2. **Sprint-sized.** One REQ = one chunk the team can commit to in a single sprint. If the conversation reveals more, help the user split into multiple REQs *here* — each slice independently demonstrable — rather than pushing the problem downstream.
-3. **Maximum detail, zero technicality.** Every behavior named, every edge case captured, every acceptance criterion explicit — detail shrinks ambiguity in Phase 2. But file names, schemas, frameworks, endpoints, and code belong to plan-architecture. (See "Detail Without Technicality" below.) One scoped exception: in the **Bugfix Branch**, the REQ's `## Root Cause` section may name files and functions. The rest of the REQ stays non-technical.
+3. **Maximum detail, zero technicality.** Every behavior named, every edge case captured, every criterion explicit — detail shrinks ambiguity in Phase 2. But file names, schemas, frameworks, endpoints, and code belong to plan-architecture. (See "Detail Without Technicality" below.) One scoped exception: in the **Bugfix Branch**, the REQ's `## Root Cause` section may name files and functions. The rest of the REQ stays non-technical.
 
 **The user owns this phase.** You ask questions, propose framings, summarize, and push back on vagueness. The user makes every product decision. Never invent requirements.
 
@@ -21,7 +21,7 @@ Three principles govern everything below:
 
 ## Two Entry Modes
 
-**Mode A — Conversational.** The user describes a raw idea or bug verbally. Run the full flow, Phases A–F. For a bug, run the **Bugfix Branch** in place of Phase B.
+**Mode A — Conversational.** The user describes a raw idea or bug verbally. Run the full flow, Phases A–G. For a bug, run the **Bugfix Branch** in place of Phase B.
 
 **Mode B — From an existing document** (PRD / ticket / spec / RCA). The upstream work is partly done — do **not** re-derive it. Instead:
 
@@ -47,7 +47,7 @@ Listen for vague terms needing specifics ("handle errors" → which errors? how?
 
 ### Bugfix Branch (bugs only)
 
-Use this branch when Phase A shows the work is a bug. It replaces Phase B. Phases C–F still run. Set the REQ `Type` to `bugfix`. The bugfix path skips plan-architecture, so this REQ must hold the root cause.
+Use this branch when Phase A shows the work is a bug. It replaces Phase B. Phases C–G still run. Set the REQ `Type` to `bugfix`. The bugfix path skips plan-architecture, so this REQ must hold the root cause.
 
 Collect these four items, one question at a time:
 
@@ -58,7 +58,7 @@ Collect these four items, one question at a time:
 
 **Targeted code reading is permitted in this branch only**, to find the root cause. Read after the symptom and the reproduction steps are clear. Read only the code on the path of the reproduction steps. Do not survey the codebase. Cite `file:line` for each claim. Mark a guess as a guess. If you cannot find the root cause, say so and ask the user. Do not invent one.
 
-Record the root cause in the `## Root Cause` section only. That section may name files and functions. Do not write a fix design there or elsewhere: how to fix belongs to the tasks. Write each requirement and each acceptance criterion in product terms: the reproduction steps now give the expected behavior, and the neighbouring behavior does not change.
+Record the root cause in the `## Root Cause` section only. That section may name files and functions. Do not write a fix design there or elsewhere: how to fix belongs to the tasks. Write each requirement and each criterion in product terms: the reproduction steps now give the expected behavior, and the neighbouring behavior does not change.
 
 Present the root cause to the user as a confirmation, as in Phase E. The user must confirm it before you write the artifact.
 
@@ -86,14 +86,25 @@ This is where you earn your value. Probe systematically — do not skip categori
 
 Frame edge cases as concrete scenarios with options: "A user registers with an email that exists but was soft-deleted 6 months ago — (a) reject as duplicate, (b) reactivate, (c) allow new account. Which?"
 
-### Phase D: Acceptance Criteria (1–2 exchanges)
+### Phase D: Criteria (1–3 exchanges)
 
-Every requirement needs a **verifiable done signal** — something that can become a failing test or that a stakeholder can confirm. Draft one per requirement:
+Every requirement and every edge case needs **criteria**: observable results that must be true when the work is done. An independent agent later judges the work against these rows only, with no developer at the screen. A weak row here becomes a weak check there.
 
-- "Users can resume a wizard after closing the browser" → "Refreshing mid-setup restores all entered values and the current step"
-- "Reject duplicate email registration" → "POST /register with an existing email returns 409 with `{error: 'Email already exists'}`"
+Ask these three questions for each requirement, one at a time:
 
-A requirement that can't be expressed verifiably is an aspiration, not a requirement — push back and refine it.
+1. "What would you do, in order, to convince yourself it works?"
+2. "Give one result that you would accept, and one that you would reject."
+3. "What must not happen?"
+
+Then draft the rows of the Criteria table with the user:
+
+- **One result in one row.** "Reject duplicate email registration" becomes two rows: "Registration with an email in use returns status 409" and "The rejected registration creates no account".
+- **Exact.** Name the exact element, value or message. "The status is red" is not sufficient if the page has two statuses. Ask until one reading remains.
+- **A negative row for each functional requirement:** the answer to question 3, stated with `no`, `not`, `never` or `cannot`. If the user confirms that there is none, record the reason.
+- **Tier:** `assert` when a command or a test can decide the result. This is the default. Use `judge` for a quality of text or behavior, and `judge-visual` for a result that is visible only in the rendered page.
+- **A pass rule for each `judge` and `judge-visual` row,** from the answer to question 2: one property, one example that passes, one that fails. "Pass if the message is clear" is not a pass rule. "Pass if it names one next action, such as 'Sign in instead'. Fail if it only states the problem, such as 'Invalid email'" is one.
+
+A requirement with no observable result is an aspiration, not a requirement — push back and refine it. The format of the table is in the artifact template.
 
 ### Phase E: Decision Capture & Confirmation
 
@@ -101,7 +112,25 @@ Present the decisions made as a numbered list: the decision, alternatives consid
 
 ### Phase F: Artifact Generation
 
-Give a final recap ("I'll write up the requirements now. Quick recap: [3–5 sentences]. Anything missing?"), then save to `/specs/requirements/REQ-<N>-<slug>.md` (or `REQ-<slug>.md` — see **Output Naming**) using the artifact template.
+Give a final recap ("I'll write up the requirements now. Quick recap: [3–5 sentences]. Anything missing?"), then save to `/specs/requirements/REQ-<N>-<slug>.md` (or `REQ-<slug>.md` — see **Output Naming**) using the artifact template. The REQ is not final until the cold read is done.
+
+### Phase G: Cold Read
+
+The cold read finds each criterion that a reader without this conversation understands differently. Start a separate agent with no conversation context (a subagent). Give it only the path of the REQ and this prompt:
+
+> Read only this file: `<REQ path>`. Do not read other files. For each row of the `## Criteria` table, write one concrete result that passes and one concrete result that fails. Then list each question that you cannot answer from the file, and each kind of input that no row covers. Do not propose a design. Return one table: criterion ID, a result that passes, a result that fails. Then the two lists.
+
+If the harness cannot start a separate agent, give the user the prompt, and ask them to run it in a new session and to paste the answer.
+
+Show the answer to the user, row by row. The user compares each result with their intent:
+
+- A result that the user would not accept, or a failing result that the user would accept, shows an unclear row. Correct the row with the user.
+- A question that the agent could not answer is a gap. Answer it in the REQ, or record it in `## Open Questions` with the user's agreement.
+- A kind of input that no row covers gets a row, or an entry in "Out of Scope".
+
+Run the cold read again after a correction that changes the meaning of a row. The REQ is final when the cold read has no open question and the user agrees.
+
+`/plan-architecture` and `/generate-tasks` use this same cold read on an ARCH that holds the Criteria table, when there is no REQ.
 
 ## Output Naming
 
@@ -149,7 +178,8 @@ Technicality — file/module names, function signatures, endpoint paths, schemas
 
 - Make decisions for the user without offering them as a suggestion.
 - Skip the edge case phase — non-negotiable.
-- Skip acceptance criteria — every requirement must be verifiable.
+- Skip the Criteria table or the cold read — every requirement and every edge case needs one or more criterion rows.
+- Write a pass rule that two readers can judge differently.
 - Generate the artifact before the user has explicitly confirmed your understanding.
 - Drift into solution space (architecture, tech, code). In the Bugfix Branch, naming the root cause in `## Root Cause` is not drift; designing the fix is.
 - Overwhelm with too many questions at once.
@@ -160,7 +190,7 @@ Produce the artifact only when **all** of these are true:
 
 - You can describe the work to a non-technical stakeholder unambiguously.
 - You've covered happy path, validation, errors, and at least 3 edge cases.
-- Every functional requirement has a verifiable acceptance criterion.
+- Every requirement and every edge case has one or more rows in the Criteria table. Every functional requirement has a negative row or a recorded reason for none. Every `judge` and `judge-visual` row has a pass rule.
 - You've captured explicit decisions (not assumptions) with rationale.
 - **Bugfix only:** the symptom, reproduction steps, expected and actual behavior, and a user-confirmed root cause are captured.
 - Scope boundaries are explicit — what's in AND what's out.
@@ -168,7 +198,7 @@ Produce the artifact only when **all** of these are true:
 - **Cold-readable:** a teammate who wasn't in this conversation could read the REQ and walk into sprint planning with full context.
 - The user has confirmed your understanding at least once.
 
-If any are false, keep asking.
+If any are false, keep asking. After the artifact is written, one more gate applies before the next phase: the cold read has no open question.
 
 ## Reminders
 

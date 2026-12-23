@@ -39,18 +39,18 @@ _(bugfix only — omit this section for every other type. Only "Cause" and "Evid
 
 ## Functional Requirements
 
-Each requirement is specific, testable, and assigned an ID for traceability.
+Each requirement is specific, testable, and assigned an ID for traceability. Its verifiable results are rows of the `## Criteria` table below.
 
-| ID  | Requirement                                  | Acceptance Criterion                              |
-|-----|----------------------------------------------|---------------------------------------------------|
-| R1  | [specific behavior]                          | [verifiable done signal]                          |
-| R2  | [specific behavior]                          | [verifiable done signal]                          |
+| ID  | Requirement                                  |
+|-----|----------------------------------------------|
+| R1  | [specific behavior]                          |
+| R2  | [specific behavior]                          |
 
 ## Non-Functional Requirements
 
-| ID  | Requirement                                  | Acceptance Criterion                              |
-|-----|----------------------------------------------|---------------------------------------------------|
-| N1  | [performance / security / reliability]       | [verifiable measurement]                          |
+| ID  | Requirement                                  |
+|-----|----------------------------------------------|
+| N1  | [performance / security / reliability]       |
 
 ## Behaviors & Domain Rules
 
@@ -69,6 +69,27 @@ Each requirement is specific, testable, and assigned an ID for traceability.
 |-----|---------------------------------------|-----------------------------------|------------------------------------|
 | E1  | [edge case description]               | [what should happen]              | [why]                              |
 | E2  | [failure mode]                        | [how it should be handled]        | [why]                              |
+
+## Criteria
+
+_One observable result in each row. `/generate-tasks` and `/generate-task-checks` copy these rows, and a script checks the links. The rules:_
+
+- _**ID:** `<source ID>.<n>`, such as `R1.2`. **Source:** one ID of the tables above (`R1`, `N1`, `E1`). Each source gets one or more rows._
+- _**One result in one row.** "Returns 409 and names the field" is two rows._
+- _**Exact.** Name the exact element, value or message. "Is rejected" is not sufficient if the result is status 409._
+- _**Negative row.** Each `R` source gets a result that must not happen, stated with `no`, `not`, `never` or `cannot`. If there is none, write a `No negative row:` line below the table._
+- _**Tier:** `assert` when a command or a test can decide the result (the default); `judge` for a quality of text or behavior; `judge-visual` for a result that is visible only in the rendered page. Do not use `judge` when `assert` is possible._
+- _**Pass rule:** `—` for `assert`. For `judge` and `judge-visual`: `Pass if … Fail if …`, with one property, one example that passes and one that fails. Two readers must give the same verdict. For `judge-visual`, name the viewport, and the design file if one exists._
+- _Write `\|` for a `|` in a cell. Do not change, reuse or renumber an ID after the plan is approved._
+
+| ID   | Source | Tier   | Observable result                                    | Pass rule |
+|------|--------|--------|------------------------------------------------------|-----------|
+| R1.1 | R1     | assert | [one result, with the exact element, value or message] | —       |
+| R1.2 | R1     | assert | [a result that must not happen]                      | —         |
+| N1.1 | N1     | judge  | [one quality of text or behavior]                    | Pass if [one property, with an example]. Fail if [an example that fails] |
+| E1.1 | E1     | assert | [the decision of the edge case, as one result]       | —         |
+
+No negative row: [source ID] — [reason] _(one line for each `R` source with no negative row; omit when each has one)_
 
 ## Decisions Log
 

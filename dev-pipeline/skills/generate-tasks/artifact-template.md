@@ -10,8 +10,8 @@
 > **Effort:** [xs | s | m | l | xl]
 > **Priority:** [critical | high | medium | low]
 > **Depends on:** [T2, T3, or "None"]
-> **Satisfies REQs:** [REQ IDs: R1, R2, … — with no REQ, the IDs of ARCH's Inferred Requirements]
-> **Footprint slice:** [which subset of ARCH's Change Footprint this task owns — e.g., "New: AuthService, AuthController; Modified: UserRepo (add findByEmail)"]
+> **Satisfies:** [criterion IDs from the Criteria tables: R1.1, R1.2, E1.1, AC1 — criteria, not requirements]
+> **Footprint slice:** [the exact paths of the ARCH Change Footprint rows that this task owns, each in backticks — e.g., New: `src/auth/AuthService.ts`; Modified: `src/users/UserRepo.ts`. One task owns a path]
 > **High-risk areas touched:** [Areas of Impact entries with M/H risk this task touches, or "None"]
 
 ### Description
@@ -28,28 +28,41 @@ never seen the codebase.]
 
 ##### [Describe Block — e.g., "User Registration"]
 
-- **[test name]** — GIVEN [precondition] WHEN [action] THEN [expected outcome] _(verifies R1)_
-- **[test name]** — GIVEN [precondition] WHEN [action] THEN [expected outcome] _(verifies R2)_
+- **T1.1 [test name]** — GIVEN [precondition] WHEN [action] THEN [expected outcome] _(verifies R1.1)_
+  - Input: [the exact data that reaches the behavior]
+- **T1.2 [test name]** — GIVEN [precondition] WHEN [action] THEN [expected outcome] _(verifies R1.2, R1.3)_
+  - Input: [the exact data, or "none"]
 
 ##### [Describe Block — e.g., "Registration Validation"]
 
-- **[test name]** — GIVEN [precondition] WHEN [action] THEN [expected outcome] _(verifies R3)_
+- **T1.3 [test name]** — GIVEN [precondition] WHEN [action] THEN [expected outcome] _(verifies R2.1)_
+  - Input: [the exact data]
 
 ##### [Describe Block — e.g., "Registration Error Handling"]
 
-- **[test name]** — GIVEN [error condition] WHEN [action] THEN [error handling behavior] _(verifies REQ edge case)_
+- **T1.4 [test name]** — GIVEN [error condition] WHEN [action] THEN [error handling behavior] _(verifies E1.1)_
+  - Input: [the exact data]
 
 ##### [Describe Block — e.g., "Resilience"]
 
-- **[test name]** — GIVEN [transient failure] WHEN [action] THEN [recovery behavior] _(verifies ARCH forward stress-test)_
+- **[test name]** — GIVEN [transient failure] WHEN [action] THEN [recovery behavior] _(guards ARCH forward stress-test: [scenario])_
 
 ##### [Describe Block — e.g., "Regression Guard"]
 
 - **[test name]** — GIVEN [existing behavior on touched-but-not-changed file] WHEN [action] THEN [behavior is preserved] _(guards ARCH backward-regression risk for `path/to/file`)_
 
-[All scenarios pulled from REQ acceptance criteria, REQ edge cases, ARCH forward
-stress-test scenarios, and ARCH backward-regression risks for touched-but-not-
-changed files. Each test should be independently meaningful and runnable.]
+[All scenarios pulled from the Criteria tables, ARCH forward stress-test
+scenarios, and ARCH backward-regression risks for touched-but-not-changed
+files. Each test should be independently meaningful and runnable.]
+
+_A scenario or checklist item with a `verifies` tag is a **case**. The rules:_
+
+- _**ID:** the name starts with `T<task number>.<n>`, such as `T1.2`. Do not reuse or renumber an ID after the plan is approved._
+- _**Tag:** `_(verifies R1.1)_` names criterion IDs only, each one written out: `_(verifies R1.1, R1.3)_`, never a range. It names only criteria of this task's `Satisfies` line._
+- _**Coverage:** each criterion of the `Satisfies` line has one or more cases in this task._
+- _**Full result:** the case states the full result of each criterion that its tag names. A case must not state less than its criterion._
+- _**Input:** one `  - Input:` line directly below the item, with the exact data that reaches the behavior. If two inputs reach two branches, write two cases. Write `Input: none` when the case has no input data. Never write a secret: write the env name._
+- _**Guards:** a `guards` case needs no ID, no criterion and no `Input:` line when an automated test covers it. A guard that no test covers needs an architecture criterion and a task check._
 
 ### Implementation Notes
 
@@ -82,8 +95,8 @@ appear here._
 - `src/...` (silent-regression hotspot — covered by regression-guard tests above)
 - `src/...` (out of scope per ARCH "Out of Scope")
 
-**Also touches:** _(only after a split by mode: a Footprint file that another task also changes — name that task and the part of the file this task changes; omit when none)_
-- `src/...` (also touched by T[n]: [the part this task changes])
+**Also touches:** _(a Footprint file that another task owns and this task also changes — name the owner and the part of the file this task changes; omit when none)_
+- `src/...` (owner T[n]: [the part this task changes])
 
 ### TDD Sequence (optional)
 
@@ -93,8 +106,10 @@ testing inheritance — suggest a sequence here. Otherwise omit this section.]
 ---
 
 _For `ui` and `checklist` tasks, replace the `### Test Plan` section with
-`### Verification Checklist`: one item per line — **[what to observe / command
-to run]** — expected: [the observation or output that counts as pass]. For `ui`
+`### Verification Checklist`: one item per line — **T[n].[m] [what to observe /
+command to run]** — expected: [the observation or output that counts as pass]
+_(verifies R2.1)_, with an `  - Input:` line below it. The case rules above
+apply to each item with a `verifies` tag. For `ui`
 tasks, keep a short `#### Testable Seams` list (render, conditional states,
 handlers, a11y basics) that gets component tests. All other sections apply
 unchanged in every mode._
@@ -115,6 +130,18 @@ are the evidence._
 
 _Multiple tasks: repeat the full `## Task T[n]` structure above under the single
 `# Tasks` heading._
+
+_End the file with one `## Decisions` section, after the last task. Emit the
+heading and the table header, and leave the rows empty. In an autonomous run,
+`/implement` adds one row for each decision that it makes for a gap in the
+plan, and the developer confirms the rows in the report of the run._
+
+```
+## Decisions
+
+| # | Task | Decision | Reason | Files |
+|---|------|----------|--------|-------|
+```
 
 _Status values: `not started` (defined, not picked up) | `in progress`
 (implementation underway) | `awaiting confirmation` (an autonomous `ui` task:
