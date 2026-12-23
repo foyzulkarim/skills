@@ -18,12 +18,9 @@ name=setup
 count=0
 
 # ---- The copies of the script are identical
-for copy in generate-tasks challenge-plan; do
+for copy in generate-tasks challenge-plan build-feature; do
   cmp -s "$script" "$skills/$copy/check-criteria.sh" || fail "$copy/check-criteria.sh differs from generate-task-checks/check-criteria.sh"
 done
-if [ -f "$skills/build-feature/check-criteria.sh" ]; then
-  cmp -s "$script" "$skills/build-feature/check-criteria.sh" || fail 'build-feature/check-criteria.sh differs'
-fi
 
 # ---- The valid plan
 mkdir -p "$tmp/base/specs/requirements" "$tmp/base/specs/architecture" "$tmp/base/specs/tasks" "$tmp/base/specs/qa"
