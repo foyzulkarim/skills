@@ -154,9 +154,9 @@ Task:   <ID> — <TITLE>
 Context: specs/context/<ID>.md
 
 Next:
-  /plan-requirements   — capture WHAT and WHY
-  /plan-architecture   — design the solution
-  /implement           — start coding
+  /plan-requirements   — Phase 1: capture WHAT and WHY
+  /plan-architecture   — Phase 2: design the solution
+  /generate-tasks      — Phase 3: write the tasks of a small, clear change
 ```
 
 ## You Must NOT

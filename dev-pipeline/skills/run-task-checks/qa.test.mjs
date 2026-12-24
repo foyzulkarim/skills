@@ -7,7 +7,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { checkRunIdentity, createBrowserRuntime, dragPointer, parseEnvFile, textMatches, urlMatches } from "./qa-browser.mjs";
+import { checkRunIdentity, createBrowserRuntime, dragPointer, parseEnvFile, selectConsoleErrors, textMatches, urlMatches } from "./qa-browser.mjs";
 
 const clipScript = fileURLToPath(new URL("./qa-clips.mjs", import.meta.url));
 
@@ -18,9 +18,10 @@ function tempDir(t) {
 }
 
 function fixtureRuntime(videoDir, timeoutMs) {
-  const previous = { QA_VIDEO_DIR: process.env.QA_VIDEO_DIR, QA_CMD_TIMEOUT_MS: process.env.QA_CMD_TIMEOUT_MS };
+  const previous = { QA_VIDEO_DIR: process.env.QA_VIDEO_DIR, QA_SHOT_DIR: process.env.QA_SHOT_DIR, QA_CMD_TIMEOUT_MS: process.env.QA_CMD_TIMEOUT_MS };
   try {
     process.env.QA_VIDEO_DIR = videoDir;
+    process.env.QA_SHOT_DIR = path.join(videoDir, "shots");
     process.env.QA_CMD_TIMEOUT_MS = String(timeoutMs);
     return createBrowserRuntime({ base: "http://qa.test", port: 8787, headless: true }, {});
   } finally {
@@ -29,6 +30,30 @@ function fixtureRuntime(videoDir, timeoutMs) {
       else process.env[key] = value;
     }
   }
+}
+
+// A started runtime with one "default" context over the given fake page.
+async function pageFixture(t, page = new EventEmitter()) {
+  const runtime = fixtureRuntime(path.join(tempDir(t), "videos"), 1000);
+  const browser = new EventEmitter();
+  page.screenshot ??= async () => {};
+  browser.newContext = async () => ({ async newPage() { return page; }, async close() {} });
+  await runtime.start(async () => browser);
+  const dispatch = (cmd, ...args) => runtime.dispatch({ cmd, args, ...runtime.runInfo() });
+  assert.equal((await dispatch("new-context", "default")).ok, true);
+  return { dispatch, page };
+}
+
+// An ffmpeg that passes the feature checks and writes a clip without encoding.
+function fakeFfmpeg(dir) {
+  fs.writeFileSync(path.join(dir, "ffmpeg"), [
+    "#!/bin/bash",
+    "case \"$2\" in",
+    "  -filters) echo ' T. drawtext V->V'; exit ;;",
+    "  -encoders) echo ' V....D libx264 H.264'; echo ' A....D aac AAC'; exit ;;",
+    "esac",
+    "printf 'encoded' > clip.mp4",
+  ].join("\n"), { mode: 0o755 });
 }
 
 test("env files preserve special keys without expanding credential data", () => {
@@ -186,4 +211,142 @@ test("clip generation skips marked cases and protects existing files and filter 
   const unsupported = runClips(input, ["CASE-01=SKIPPED", "CASE-02=PASS"], env, target);
   assert.equal(unsupported.status, 1);
   assert.equal(unsupported.payload.error, "FFmpeg lacks the drawtext filter — keep the full video only");
+});
+
+test("case IDs can contain a dot but cannot start with one or hold a slash", async (t) => {
+  const { dispatch } = await pageFixture(t);
+  assert.equal((await dispatch("case", "C3.1")).ok, true);
+  for (const id of [".C3", "..", "C3/1"]) {
+    const refused = await dispatch("case", id);
+    assert.equal(refused.ok, false, id);
+    assert.match(refused.error, /dots/);
+  }
+
+  const dir = tempDir(t);
+  fakeFfmpeg(dir);
+  const env = { ...process.env, PATH: dir, QA_CLIP_AUDIO: "off" };
+  const clip = { id: "C3.1", startSec: 0, durationSec: 1 };
+  const input = { videos: [{ path: path.join(dir, "original.webm"), clips: [clip] }] };
+  const result = runClips(input, ["C3.1=PASS"], env, path.join(dir, "out"));
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(path.basename(result.payload.clips[0].path), "C3.1-clip.mp4");
+
+  clip.id = ".C3";
+  assert.equal(runClips(input, [".C3=PASS"], env, path.join(dir, "out")).payload.error, "invalid case ID in video metadata");
+});
+
+test("viewport resizes the page within limits and screenshots record it", async (t) => {
+  const { dispatch, page } = await pageFixture(t);
+  let size = { width: 1280, height: 720 };
+  page.setViewportSize = async (next) => { size = next; };
+  page.viewportSize = () => size;
+
+  const resized = await dispatch("viewport", "375", "812");
+  assert.equal(resized.ok, true);
+  assert.deepEqual(resized.viewport, { width: 375, height: 812 });
+  for (const args of [["199", "800"], ["800", "4001"], ["800.5", "600"], ["1e3", "600"], ["800"], []]) {
+    const refused = await dispatch("viewport", ...args);
+    assert.equal(refused.ok, false, args.join(" "));
+    assert.equal(refused.error, "usage: viewport <width> <height> — integers from 200 to 4000");
+  }
+  assert.equal((await dispatch("viewport", "200", "4000")).ok, true);
+  assert.deepEqual((await dispatch("screenshot", "shot.png")).viewport, { width: 200, height: 4000 });
+});
+
+test("expect-text reports visibility without changing when it passes", async (t) => {
+  const { dispatch, page } = await pageFixture(t);
+  let visible = false;
+  const locator = {
+    nth: () => ({ waitFor: async () => {} }),
+    count: async () => 1,
+    textContent: async () => "Saved",
+    isVisible: async () => visible,
+  };
+  page.locator = () => locator;
+
+  const hidden = await dispatch("expect-text", "css=.status", "Saved");
+  assert.equal(hidden.ok, true);
+  assert.equal(hidden.visible, false);
+  visible = true;
+  const wrong = await dispatch("expect-text", "css=.status", "Failed");
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.visible, true);
+});
+
+test("get-text reads the text of one element and reports visibility", async (t) => {
+  const { dispatch, page } = await pageFixture(t);
+  let text = "  Payment \n\t saved ";
+  let visible = true;
+  const locator = {
+    nth: () => ({ waitFor: async () => {} }),
+    count: async () => 1,
+    textContent: async () => text,
+    isVisible: async () => visible,
+  };
+  page.locator = () => locator;
+
+  assert.deepEqual(await dispatch("get-text", "css=.status"), { ok: true, target: "css=.status", text: "Payment saved", visible: true });
+  visible = false;
+  const hidden = await dispatch("get-text", "css=.status");
+  assert.equal(hidden.ok, true);
+  assert.equal(hidden.visible, false);
+  text = "a".repeat(2001);
+  const long = await dispatch("get-text", "css=.status");
+  assert.equal(long.truncated, true);
+  assert.equal(long.text.length, 2000);
+});
+
+test("console errors are selected by case and only those are removed", () => {
+  const errors = [{ text: "outside", caseId: null }, { text: "one", caseId: "C1" }, { text: "two", caseId: "C2" }];
+  assert.deepEqual(selectConsoleErrors(errors, "C1"), { selected: [errors[1]], rest: [errors[0], errors[2]] });
+  assert.deepEqual(selectConsoleErrors(errors, null), { selected: [errors[0]], rest: [errors[1], errors[2]] });
+  assert.deepEqual(selectConsoleErrors(errors, undefined), { selected: errors, rest: [] });
+});
+
+test("console errors stay in the case that was active when they arrived", async (t) => {
+  const { dispatch, page } = await pageFixture(t);
+  const log = (text) => page.emit("console", { type: () => "error", text: () => text });
+
+  log("before markers");
+  const unmarked = await dispatch("console-errors");
+  assert.deepEqual([unmarked.errors, unmarked.count, unmarked.case], [["before markers"], 1, null]);
+  assert.match(unmarked.warning, /no `case` marker/);
+
+  log("startup");
+  await dispatch("case", "C1.1");
+  log("first");
+  await dispatch("case-end");
+  await dispatch("case", "C1.2");
+  page.emit("pageerror", new Error("second"));
+  const second = await dispatch("console-errors");
+  assert.deepEqual([second.ok, second.errors, second.count, second.case], [false, ["pageerror: second"], 1, "C1.2"]);
+  assert.equal(second.warning, undefined);
+  assert.equal((await dispatch("console-errors")).ok, true);
+
+  await dispatch("case-end");
+  const outside = await dispatch("console-errors");
+  assert.deepEqual([outside.errors, outside.case], [["startup"], null]);
+  assert.match(outside.warning, /no active case/);
+  await dispatch("case", "C1.1");
+  assert.deepEqual((await dispatch("console-errors")).errors, ["first"]);
+});
+
+test("clips are cut and narrated for unknown and operator-pending cases", (t) => {
+  const dir = tempDir(t);
+  fakeFfmpeg(dir);
+  const spokenFile = path.join(dir, "spoken.txt");
+  fs.writeFileSync(path.join(dir, "say"), `#!/bin/bash\necho "$3" >> '${spokenFile}'\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: dir, QA_CLIP_AUDIO: "on" };
+  const input = { videos: [{ path: path.join(dir, "original.webm"), clips: [
+    { id: "C1", startSec: 0, durationSec: 1 },
+    { id: "C2", startSec: 1, durationSec: 1 },
+  ] }] };
+
+  const result = runClips(input, ["C1=unknown", "C2=PENDING-OPERATOR"], env, path.join(dir, "out"));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.payload.clips.map((clip) => clip.verdict), ["UNKNOWN", "PENDING-OPERATOR"]);
+  assert.deepEqual(result.payload.skipped, []);
+  if (process.platform === "darwin") {
+    assert.equal(fs.readFileSync(spokenFile, "utf8"), "C1: Unknown. Needs review.\nC2: Waits for the operator.\n");
+  }
 });

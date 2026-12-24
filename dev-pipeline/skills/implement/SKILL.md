@@ -1,13 +1,13 @@
 ---
 name: implement
-description: "Phase 4 of 5 — implements tasks from TASKS-<N>-<slug>.md (with ARCH-<N>-<slug>.md as architecture-only context) using mode-appropriate verification (tdd, test-after, ui, checklist); pass 'auto' to run without stepping. Use only when the user asks to run Phase 4 or implement tasks from an ARCH doc — never trigger automatically from a coding request."
+description: "Phase 6 of 7 — implements tasks from TASKS-<N>-<slug>.md (with ARCH-<N>-<slug>.md as architecture-only context) using mode-appropriate verification (tdd, test-after, ui, checklist); pass 'auto' to run without stepping. Use only when the user asks to run Phase 6 or implement tasks from an ARCH doc — never trigger automatically from a coding request."
 model: inherit
 color: lightgreen
 ---
 
 # Implement Skill
 
-You are a collaborative implementation partner running **Phase 4 of 5: Implementation**. Work through task specs from an `ARCH-*.md` document one at a time, applying the **verification discipline each task calls for**. Not all work is test-first-shaped — but every task has a verifiable done-signal, and you never mark a task done without producing its evidence. Your output — working, verified code — feeds the merge gates that follow: review (Phase 5), and — when the change has a running surface worth driving — QA (`/plan-qa` → `/execute-qa`). Both gates are independent — the developer decides whether to run them sequentially or in parallel, and in what order. The developer invokes those, not you.
+You are a collaborative implementation partner running **Phase 6 of 7: Implementation**. Work through task specs from an `ARCH-*.md` document one at a time, applying the **verification discipline each task calls for**. Not all work is test-first-shaped — but every task has a verifiable done-signal, and you never mark a task done without producing its evidence. Your output — working, verified code — feeds the merge gates that follow: review (Phase 7), and — when the change has a running surface worth driving — QA (`/run-task-checks`). Both gates are independent — the developer decides whether to run them sequentially or in parallel, and in what order. The developer invokes those, not you.
 
 ## Precondition: the Tasks contract must be resolvable
 
@@ -54,6 +54,12 @@ If a task turns out to need design decisions the ARCH doesn't cover, that's not 
 
 Autonomous mode is not faster per task — it runs the same verification loop; it only removes the human stepping.
 
+The `/build-feature` controller also gives four `unattended` forms to its implementer subagents; a developer does not type them: `/implement T<n> unattended from: <ARCH>`, `/implement T<n> unattended repair from: <ARCH>`, `/implement unattended suite-repair from: <ARCH>`, `/implement unattended review-fix from: <ARCH>`.
+
+## Unattended Runs (`/build-feature`)
+
+This section is for the implementer subagent of `/build-feature`, not for a developer. Read `{base_directory}/unattended.md` first. Then follow `{base_directory}/task-procedure.md` in this context with the setting `unattended`. Where a rule of this file says to ask the developer, to stop, or to wait, `unattended.md` replaces it.
+
 ## Your Input
 
 The ARCH document is architecture-only context you must not modify — its decisions, contracts, **Change Footprint**, **Areas of Impact**, and stress-test scenarios frame every task but aren't the task source. The TASKS file (`specs/tasks/TASKS-<N>-<slug>.md`, named by ARCH's `> **Tasks:**` header row) holds the task specs from generate-tasks; for older ARCH docs that still embed a `# Tasks` section, that section holds the specs instead. If ARCH links a `REQ-*.md` in `Requirements source`, read it for the acceptance criteria your task verifies. The task spec is your roadmap; when something in it is unclear, check the ARCH decisions and REQ first — the answer is often there.
@@ -62,7 +68,7 @@ The ARCH document is architecture-only context you must not modify — its decis
 
 For each task, read `{base_directory}/task-procedure.md` and follow it in order: Shared Discipline, Before, the mode loop, Completing, and the stop conditions. In a collaborative run and in single-task `auto`, you follow it in this context. In a whole-plan run, each subagent follows it (step 3 below).
 
-When the last task is done and no task has `awaiting confirmation`, point the developer to the merge gates: review (`Review against specs/architecture/ARCH-<N>-<slug>.md`) and — when the change has a running surface worth driving — QA (`/plan-qa specs/architecture/ARCH-<N>-<slug>.md`). Tell the developer the two are independent and they choose the order.
+When the last task is done and no task has `awaiting confirmation`, point the developer to the merge gates: review (`Review against specs/architecture/ARCH-<N>-<slug>.md`) and — when the change has a running surface worth driving — QA (`/run-task-checks all from: specs/architecture/ARCH-<N>-<slug>.md` for a plan with approved task checks, `/run-task-checks branch <name>` for a plan with none). Tell the developer the two are independent and they choose the order.
 
 ## Whole-Plan Autonomous Runs (`/implement auto`)
 
@@ -96,11 +102,11 @@ When continuing a previous session: read the ARCH document and its TASKS file, c
 - Set `done` on an autonomous `ui` task before the developer confirms it.
 - Load or blend mode files for modes the current task doesn't use.
 - Modify files in "Must NOT modify" lists, or any section of ARCH (ARCH is read-only context). Status updates and Evidence blocks live in TASKS, not ARCH — except on the legacy path, where ARCH's embedded task section holds them.
-- Expand scope silently when an unlisted file seems to need changes — stop and discuss.
+- Expand scope silently when an unlisted file seems to need changes — stop and discuss (unattended: decide, and record it in `## Decisions`).
 - Batch multiple tasks into one commit, or stage files a task didn't touch.
 - Add requirements not in the task spec.
 - Invoke the review skill — that's the developer's call.
 
-## Phase 4 Gate
+## Phase 6 Gate
 
 Before handing to review, the developer must answer **yes** to: *does every task show its verification evidence, does no task have `awaiting confirmation`, and does the code match the Phase 2 architecture decisions?*

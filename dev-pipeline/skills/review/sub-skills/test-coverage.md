@@ -30,6 +30,21 @@ _Read `_protocol.md` first._
 - Regression test coverage for bug fixes — is there a test that would have caught the original bug?
 - For each untested function or code path, provide a concrete example of what a test would look like
 
+## In an `auto` run
+
+This check always runs. Read each file of the `Changed tests:` line. It is a test or fixture that existed at the approval commit, or that a task added and that changed after the task was `done`. Use its history (`git log -p -- <path>`) when the Diff does not show the earlier content.
+
+For each file, answer: did the change weaken or delete an assertion, a case or a fixture value to make a check pass?
+
+- A weakened or deleted assertion, case or fixture value is 🟠 High. A row of `## Decisions` in TASKS does not change this: an implementer must not weaken a test to make a check pass. The developer decides after the run.
+- A change that does not weaken the test is not a finding, such as a renamed selector, or an expected value that the plan states. Write it in the table, with the row of `## Decisions` that gives the reason, if there is one.
+
+Write this table before the Findings Table, with one row for each file. With `Changed tests: none`, write "Changed tests: none".
+
+| Changed test or fixture | Change | Result | Reason |
+|-------------------------|--------|--------|--------|
+| `tests/auth.test.ts` | status 409 → 422 | ✅ Not weaker | The value of criterion R1.2. Decision 2 in TASKS |
+
 ## Check-Specific Rules
 
 - False-positive additions: an untested path may be covered by an integration test not visible in the diff; CLAUDE.md may intentionally skip unit tests for certain layers. In pipeline mode, tasks with `ui`/`checklist` verification modes only owe tests for their listed testable seams — don't demand full unit coverage the task spec never required.

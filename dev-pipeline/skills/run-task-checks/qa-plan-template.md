@@ -3,10 +3,10 @@
 > **Date:** YYYY-MM-DD
 > **Issue:** #<N>                                  ← GitHub `#123`, Jira `XYZ-123` (no `#`); omit with no issue
 > **Branch:** `<branch>`
-> **Specs:** [REQ](…) · [ARCH](…) · [Review](…)   ← only links that exist (Review is optional — add only when /review has already produced a report)
+> **Specs:** [REQ](…) · [ARCH](…) · [Review](…)   ← only links that exist; omit the row when there is none
 > **Driver:** `qa-browser.mjs` (video on) + <shell tools>   ← fixed; never the Playwright MCP or another browser driver
 > **Operator steps:** <count> — see §4
-> **Results:** written by /execute-qa to `QA-RESULTS-<N>-<slug>.md`
+> **Results:** written by /run-task-checks to `QA-RESULTS-<N>-<slug>.md`
 
 ## 0. Scope
 One paragraph: what this plan covers and what it deliberately does not
@@ -15,7 +15,7 @@ One paragraph: what this plan covers and what it deliberately does not
 ## 1. Shell Setup
 The helpers agreed in Phase B, as runnable, idempotent commands for THIS
 project's stack. The base URL is `QA_BASE_URL`; it comes from the run's env
-file through `/execute-qa` — never set it here. Typical shapes: a database/state
+file through `/run-task-checks` — never set it here. Typical shapes: a database/state
 query helper, a user-state setter per identity state, a state reader, an
 HTTP login helper that writes a session/cookie jar, a browser login path.
 Name them what the project would name them.
@@ -64,20 +64,17 @@ One row for each `[operator]` step. The instruction text is only in the step.
 | Case | Step | Trigger |
 |---|---|---|
 
-## 4a. Lanes
-One line per lane: lane → identity/identities → case IDs → why this lane is
-separate. Lane 1 is the serial lane — the main agent runs it alone, before the
-other lanes start; every operator-handoff and log-correlation case is pinned to it. A single-lane plan says so explicitly ("serial plan — one
-lane") and executes without subagents or `--ctx`. No identity and no mutable
-state may appear in more than one lane.
+The run has one lane: the cases run one after the other, in plan order. Put a
+case after the case that makes the state it needs, and name what to reset
+between cases in the steps.
 
 ## 5–[N]. Cases by Area
 One numbered section per logical area, each containing its case table:
 
 | ID | Req | Driver | Operator | Steps | Expected |
 
-- The **Req** column carries the REQ-ID(s) the case verifies — pipeline mode
-  only; omit the column in general/bug mode.
+- The **Req** column carries the IDs of an older REQ, when one exists; omit
+  the column when there is none.
 - Case IDs are `CASE-NN` (`CASE-01`, `CASE-02`, …).
 - Steps are tagged `[bash]`, `[browser]`, or `[operator]`; a step that can only run where the
   process is local (dev-log slicing, direct DB reads, seed scripts) is tagged
@@ -87,7 +84,7 @@ One numbered section per logical area, each containing its case table:
 - In a cell, write `\|` for a `|` in a command and `<br>` between steps.
 - Every Expected line is tagged with its tier: `[assert]`, `[judge]` with a
   written criterion, or `[judge-visual]` with a written criterion (the preceding
-  step must capture the screenshot).
+  steps set the viewport and capture the screenshot).
 
 ## N+1. Migration / Deploy Risk
 Anything the test suite cannot reach: migration rehearsal, schema

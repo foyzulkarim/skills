@@ -23,15 +23,16 @@ The repository uses Markdown, JSON, Bash, JavaScript, and one Python helper for 
 
 - Read the `Tasks:` path in ARCH to find TASKS under `specs/tasks/`. The filenames share their suffix. Phase 3 creates a lightweight ARCH when it starts from a REQ or brief. [Task generation](dev-pipeline/skills/generate-tasks/SKILL.md#your-input)
 - Keep requirements and architecture in their own artifacts. Record implementation status and verification evidence in TASKS. Legacy ARCH files can still supply embedded tasks. [Implementation](dev-pipeline/skills/implement/SKILL.md#precondition-the-tasks-contract-must-be-resolvable) · [Task procedure](dev-pipeline/skills/implement/task-procedure.md)
-- Review dispatch sends each agent the diff command, the full changed-file list, and paths to applicable instructions and artifacts. Each check selects relevant files. Pipeline review requires task completion and retries required checks that return unusable reports. [Review dispatch](dev-pipeline/skills/review/SKILL.md#step-3-dispatch-selected-checks)
-- Run optional QA independently of review. The executor runs lane 1 itself before it delegates the other lanes. Browser steps use the bundled driver and clip helper. [QA planning](dev-pipeline/skills/plan-qa/SKILL.md) · [QA execution](dev-pipeline/skills/execute-qa/SKILL.md)
+- Review dispatch sends each agent the diff command, the full changed-file list, and paths to applicable instructions and artifacts. Each check selects relevant files. Pipeline review requires task completion and retries required checks that return unusable reports. `save-report.sh` writes each report with a timestamped name. `review auto` is the review of an unattended run, with no triage question. [Review dispatch](dev-pipeline/skills/review/SKILL.md#step-3-dispatch-selected-checks)
+- Run optional QA independently of review. `run-task-checks` binds each approved task check one time, has a fresh agent audit the binding, and runs it on a commit. With no specs, it writes a QA plan with the developer. The run has one lane. Browser steps use the bundled driver and clip helper. [Task check run](dev-pipeline/skills/run-task-checks/SKILL.md) · [QA plan](dev-pipeline/skills/run-task-checks/qa-plan.md)
+- `/build-feature` runs an approved plan unattended, in Claude Code only. `chain.sh` keeps the state record, decides each next station, and commits the record files. It never pushes and never opens a pull request. Its implementer agents use the `unattended` setting of `implement`. [Unattended run](dev-pipeline/skills/build-feature/SKILL.md)
 - Keep GitHub issue artifacts in the PR for archival from the default branch after merge and issue closure. For Jira, archive approved feature-branch artifacts to Confluence before merge. [Archival workflow](dev-pipeline/skills/archive-issue/SKILL.md)
 
 ### Bundled references
 
-- Requirements, architecture, task generation, QA planning, and QA execution each ship an `artifact-template.md`. Read each template at the point its skill specifies.
-- `implement` uses [`task-procedure.md`](dev-pipeline/skills/implement/task-procedure.md) for shared steps and a [mode file](dev-pipeline/skills/implement/modes) for the task's verification mode.
-- `review` dispatches checks from [`sub-skills/`](dev-pipeline/skills/review/sub-skills). Every check reads [`_protocol.md`](dev-pipeline/skills/review/sub-skills/_protocol.md). The agent compiles results with [`report-template.md`](dev-pipeline/skills/review/report-template.md).
+- Requirements, architecture, task generation, task checks, and the task check run each ship an `artifact-template.md`. `run-task-checks` also ships a bindings template and a QA plan template. Read each template at the point its skill specifies.
+- `implement` uses [`task-procedure.md`](dev-pipeline/skills/implement/task-procedure.md) for shared steps and a [mode file](dev-pipeline/skills/implement/modes) for the task's verification mode. An implementer of `/build-feature` also reads [`unattended.md`](dev-pipeline/skills/implement/unattended.md).
+- `review` dispatches checks from [`sub-skills/`](dev-pipeline/skills/review/sub-skills). Every check reads [`_protocol.md`](dev-pipeline/skills/review/sub-skills/_protocol.md). The agent compiles results with [`report-template.md`](dev-pipeline/skills/review/report-template.md) and saves the report with [`save-report.sh`](dev-pipeline/skills/review/save-report.sh).
 - `code-quality` uses its own [references](dev-pipeline/skills/code-quality/references) and saves a separate report.
 
 ## Skill authoring
@@ -55,7 +56,10 @@ Run from the repository root. The suites use disposable fixtures and stub extern
 
 ```bash
 bash tests/tracker-git.test.sh
-node --test dev-pipeline/skills/execute-qa/qa.test.mjs
+bash tests/check-criteria.test.sh
+bash tests/chain.test.sh
+bash tests/save-report.test.sh
+node --test dev-pipeline/skills/run-task-checks/qa.test.mjs
 node --test dev-pipeline/skills/session-audit/test/audit.test.mjs
 bash dev-pipeline/skills/session-stats/test/dashboard.test.sh
 ```
@@ -81,7 +85,7 @@ Use [`scripts/sync-skills.sh`](scripts/sync-skills.sh) to test uncommitted chang
 | `scripts/sync-skills.sh --to <agent> push <skill>` | Resolve the alias and copy to its target |
 | `scripts/sync-skills.sh list-targets` | Show aliases and their resolved directories |
 
-Inspect the target before you overwrite or remove an existing skill. A regular `push` refreshes a marked target copy, even when its marker came from another checkout. A regular `pull` or `nuke` checks that the marker points into this checkout. `push --force` and named `nuke --force` can overwrite or remove unmarked copies.
+Inspect the target before you overwrite or remove an existing skill. A regular `push` refreshes a marked target copy, even when its marker came from another checkout. A `pull` with no name skips a target copy whose skill is no longer in this checkout, and prints the `nuke --force` command for it. A regular `pull` or `nuke` checks that the marker points into this checkout. `push --force` and named `nuke --force` can overwrite or remove unmarked copies.
 
 The alias map is in [`scripts/sync-targets.json`](scripts/sync-targets.json). `--to` and `list-targets` require `jq`. Use `claude` for Claude Code or `agents` for the shared `~/.agents/skills/` directory. The `/sync-skills` skill wraps this script and requires the repository checkout.
 
