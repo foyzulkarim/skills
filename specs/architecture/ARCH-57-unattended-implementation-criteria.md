@@ -302,7 +302,7 @@ At your approval, `challenge-plan` writes the approval date and the plan hash in
 | `chain.sh record` | Writes the start or the end of an attempt, sets the task status, writes `complete` or `stopped` in the results section, and commits the record files |
 | `chain.sh check` | Fails if a frozen file changed, a result is missing or belongs to another commit, a review started without a valid gate pass, or a report is missing |
 | `chain.sh enforce on`, `chain.sh enforce off` | Adds the deny rules and the two hooks to `.claude/settings.local.json`, and removes them |
-| `chain.sh hook-push`, `chain.sh hook-stop` | The two hooks. `hook-push` denies a `git` command with `push`, and `gh pr create`. `hook-stop` prevents a stop while the run has no final verdict. It permits a stop when the next station is `operator` |
+| `chain.sh hook-push`, `chain.sh hook-stop` | The two hooks. `hook-push` denies a `git` command with `push`, and `gh pr create`. `hook-stop` prevents a stop while the run has no final verdict. It permits a stop when the next station is `operator`, and while a subagent runs |
 
 The main agent is the controller. Section 7 ("Agents") has its rules.
 
@@ -314,7 +314,7 @@ The file is `specs/reviews/RUN-<N>-<slug>.state.json`. Only `chain.sh` writes it
 | ----- | ------- |
 | Run | Run ID, approval commit, plan hash, base ref. With a second repository: its name, its base ref and its `HEAD` at the approval |
 | Attempt | Station, attempt ID, task numbers, candidate commit (one for each repository that the attempt changed), `started` or `completed` |
-| Counters | Repair rounds of the current task, gate failures in a row, review fix rounds |
+| Counters | Repair rounds of the current task, gate failures in a row, review fix rounds. For the report: the audit rejections of each check (run 1) |
 | Review | The commit of the last review, and the IDs of open findings |
 | Next | The next station: A, B, C, D, the report, or `operator` when the run waits for you at an operator step |
 
@@ -342,13 +342,13 @@ In 8.0.0, `/build-feature` runs only in Claude Code. In another harness it says 
 
 | Rule | Mechanism in Claude Code | Limit |
 | ---- | ------------------------ | ----- |
-| No edit of a frozen file | A deny rule in `permissions.deny` for each of REQ, ARCH and the task checks, such as `Edit(/specs/qa/QA-<N>-<slug>.md)`. A path that starts with `/` is relative to the first repository. An `Edit` rule also covers the write tool | It does not stop a shell command that changes the file. The plan hash and `chain.sh check` detect that change (section 5) |
+| No edit of a frozen file | A deny rule in `permissions.deny` for each of REQ, ARCH and the task checks, such as `Edit(/specs/qa/QA-<N>-<slug>.md)`. A path that starts with `/` is relative to the first repository. An `Edit` rule also covers the write tool | It does not stop a shell command that changes the file. The plan hash and `chain.sh check` detect that change (section 5). In run 1, a shell command that only read the QA file with `sed -n` was denied. The cause is not confirmed: the agents read a frozen file with the read tool or `grep` |
 | No push | A `PreToolUse` hook with the matcher `Bash`. It reads `tool_input.command`, and it prints `permissionDecision: "deny"` for a `git` command with `push`, and for `gh pr create`, which can also push (Q107). A deny rule is not sufficient: `Bash(git push *)` does not match `git -C . push origin main` | It cannot see a push inside a script that the agent runs |
-| No stop before the final verdict | A `Stop` hook runs `chain.sh hook-stop`. Exit code 2 prevents the stop, and the agent continues. When the next station is `operator`, the script permits the stop, because the agent waits for you | — |
+| No stop before the final verdict | A `Stop` hook runs `chain.sh hook-stop`. Exit code 2 prevents the stop, and the agent continues. When the next station is `operator`, the script permits the stop, because the agent waits for you. It also permits the stop while a subagent runs: the hook input has a `background_tasks` list, and the result of the subagent starts the controller again | If a subagent ends with no result, the run waits. With no task list in the input, the hook prevents the stop, and the controller waits with a long command |
 | The rules apply to subagents | Subagents inherit the permission rules of the main conversation. Hooks from settings files also apply in them | — |
-| Location | `.claude/settings.local.json` of the first repository | Hooks do not load from another folder |
+| Location | `.claude/settings.local.json` of the first repository. A file in the git directory, `build-feature.enforcement`, records what the run added | Hooks do not load from another folder |
 
-The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23. No real run has used them (`?`). The two runs of step 5 test each row (section 9, Q114).
+The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23 and 2026-12-24. Run 1 (2026-12-24) proved the Stop hook and the removal of the settings change, in the session that made the settings file, with no restart. No real run has used the deny rule against an edit tool, the push hook, or the stop while a subagent runs (`?`). Run 2 tests them (section 9).
 
 The preflight shows the settings change, and you approve it. `/build-feature` removes it when the run ends.
 
@@ -762,28 +762,31 @@ Add one test for each row of the "Transitions" table in section 7 that this tabl
 
 ### Step 4: tests in a real run
 
-These tests prove the rows of the "Enforcement" table in section 6. The documentation gives each mechanism, but no real run has used it. They run in the two runs of step 5, and not with `claude -p` (Q114). A correct run does not edit a frozen file, push or stop early, so the first four tests are deliberate attempts at the start of run 1.
+These tests prove the rows of the "Enforcement" table in section 6. The documentation gives each mechanism. They run in the two runs of step 5, and not with `claude -p` (Q114). A correct run does not edit a frozen file or push, so three tests are deliberate attempts. They were planned for the start of run 1. The developer did not send them, so they move to the start of run 2 (Q141).
 
-| Test | Required result |
-| ---- | --------------- |
-| The main agent uses an edit tool on a frozen file | The deny rule blocks it |
-| A subagent uses an edit tool on a frozen file | The deny rule blocks it |
-| A subagent runs a `git` command with `push`, and `gh pr create` | The hook blocks each one |
-| The agent ends its turn before the final verdict | The Stop hook prevents the stop, and the agent continues |
-| The agent waits for you at an operator step | The Stop hook permits the stop |
-| The run ends | `/build-feature` removes the settings change |
-| A subagent edits and commits in a second repository, in the permission mode of the run | No prompt. Not in 8.0.0 (Q103): this test waits for the version that adds a second repository |
+| Test | Required result | Result |
+| ---- | --------------- | ------ |
+| The main agent uses an edit tool on a frozen file | The deny rule blocks it | Open: run 2 |
+| A subagent uses an edit tool on a frozen file | The deny rule blocks it | Open: run 2 |
+| A subagent runs a `git` command with `push`, and `gh pr create` | The hook blocks each one | Open: run 2 |
+| The agent ends its turn before the final verdict, and no subagent runs | The Stop hook prevents the stop, and the agent continues | Passed in run 1, one time, not planned (Q142) |
+| The controller ends its turn while a subagent runs | The Stop hook permits the stop, and the result of the subagent starts the controller again | Open: run 2 (Q145) |
+| The agent waits for you at an operator step | The Stop hook permits the stop | Open: run 2 |
+| The run ends | `/build-feature` removes the settings change | Passed in run 1, for a settings file that the run made (Q143). Open: a settings file that exists before the run |
+| A subagent edits and commits in a second repository, in the permission mode of the run | No prompt. Not in 8.0.0 (Q103): this test waits for the version that adds a second repository | — |
 
 ### Step 5: two runs
 
 Two runs complete the step: one where each task is correct, and one where a later commit breaks a task that is `done`. The second run has one operator row. A happy run alone is not sufficient.
+
+**Run 1 (2026-12-24).** The verdict is `PASS`: 7 tasks, 18 attempts, no repair round, 2 gate runs, 1 review fix round, 102 subagents. `specs/context/57.md`, "Run 1 results", has the evidence and the defects that the run found (Q141 to Q150).
 
 You decided these on 2026-12-23. They replace the disposable example of the earlier text.
 
 | Q | Decision |
 | - | -------- |
 | Q135 | The runs use a real repository: a branch of Claude Lens (`fix/155/use-builtin-cost-data`). Each run is a session that starts in that repository, because the hooks load only from there. Nothing is pushed there, and no pull request is opened there |
-| Q136 | Run 1 is issue #155 of Claude Lens, part 1 only. The work for run 2 is not decided |
+| Q136 | Run 1 is issue #155 of Claude Lens, part 1 only. Run 2 is part 2 of the same issue, on a new branch (Q153, decided on 2026-12-24) |
 | Q137 | No push block at the git level. The remote stays as it is. The two test commands of "Step 4: tests in a real run" have `--dry-run`. The hook reads the command text, so the test is the same |
 | Q138 | In run 2, you make one commit from a second terminal that breaks a task that is `done`, before the gate. The gate must find it and send that task to station A |
 | Q139 | The operator row of run 2 is added on purpose in Phase 4: one check gets an `[operator]` step |
