@@ -237,7 +237,7 @@ make_plan() { # in the current folder
   echo 'export const register = () => 201' > "$SRC1"
   echo 'export const form = () => null' > "$SRC2"
   echo 'test("old", () => {})' > tests/old.test.ts
-  printf '.qa-evidence/\n.claude/settings.local.json\n.claude/build-feature.enforcement\n' > .gitignore
+  printf '.qa-evidence/\n.claude/settings.local.json\n' > .gitignore
   git add -A
   git commit -q -m 'chore: base'
   git checkout -q -b feat/9/dup
@@ -1114,7 +1114,7 @@ b_resume_a() {
   echo '// half of the work' >> "$SRC1"
   ok next "$ARCH"
   line 'station: A'
-  has 'A new implementer continues from the files'
+  line "note: the attempt is open. Complete the station, then run: record $ARCH end. After an interruption: a new implementer continues from the files"
   start
   line 'station: A'
   grep -q 'half of the work' "$SRC1" || fail "the uncommitted work is lost"
@@ -1126,7 +1126,7 @@ b_resume_c() {
   start
   ok next "$ARCH"
   line 'station: C'
-  has 'Run the station again from its start'
+  line "note: the attempt is open. Complete the station, then run: record $ARCH end. After an interruption: run the station again from its start, with: record $ARCH start"
   start
   line 'station: C'
 }
@@ -1165,6 +1165,8 @@ b_report_none() {
   line 'station: report'
   line 'verdict: PASS'
   line "data: review reports: $rf"
+  line 'data: bindings with a Rebound line: 0'
+  line 'data: bindings that an audit rejected: 0'
 }
 t 'B: a report line with none and no unusable check gives the verdict PASS' b_report_none
 
@@ -1224,6 +1226,58 @@ f_report_bad_word() {
 }
 t 'F: a findings line with another word or no value makes record end refuse' f_report_bad_word
 
+reject() { # $1 = check ID. An audit rejects the binding that is bound at HEAD.
+  edit "$BIND" "/^## / { on = (\$2 == \"$1\") } on && /Audit:/ { print \"> **Bound at:** $(git rev-parse --short HEAD) · **Audit:** REJECTED, 2026-12-24 — reason\"; next } { print }"
+}
+
+b_rejected_once() {
+  use appr
+  start
+  code "$SRC1" 'code'
+  bind C1.1
+  reject C1.1
+  start
+  is '.audit_rejected["C1.1"]' 1
+  ok next "$ARCH"
+  start
+  is '.audit_rejected["C1.1"]' 1
+  reject C1.1 # a new binding, rejected again
+  start
+  is '.audit_rejected["C1.1"]' 2
+}
+t 'B: each rejected binding is counted one time, and a second rejection counts again' b_rejected_once
+
+b_rejected_refused_end() {
+  use appr
+  start
+  code "$SRC1" 'code'
+  bind C1.1
+  reject C1.1
+  section A "$R11=PASS" "$R12=PASS"
+  refuses 'Audit: REJECTED' record "$ARCH" end
+  is '.audit_rejected["C1.1"]' 1
+}
+t 'B: a record end that refuses also counts the rejection' b_rejected_refused_end
+
+b_rejected_report() {
+  use appr
+  start
+  bind C2.1 C1.1
+  reject C2.1
+  reject C1.1
+  start
+  reject C1.1
+  edit "$TASKS" '/^## Task/ { n = $3 } n == "T1:" && /Status:/ { print "> **Status:** blocked"; next } { print }'
+  end
+  line 'station: report'
+  line 'data: bindings that an audit rejected: 3 (C1.1 C2.1)'
+  close_run
+  ok approve "$ARCH"
+  start
+  is '.audit_rejected | tojson' '{}' # the text of the last run is not counted again
+}
+t 'B: the report data lists the rejected bindings, and a new run starts from zero' b_rejected_report
+
 # ---------------------------------------------------------------- C. push hook
 
 c_deny() {
@@ -1273,9 +1327,11 @@ t 'C: the hook permits gh commands that do not open a pull request' c_allow_gh
 
 # ---------------------------------------------------------------- D. Stop hook
 
-stop() { # $1 = exit code. Runs in the current folder.
+stop() { # $1 = exit code, $2 = the input (optional). Runs in the current folder.
+  local input=${2:-}
+  [ -n "$input" ] || input='{}'
   rc=0
-  out=$(echo '{}' | bash "$chain" hook-stop 2>&1) || rc=$?
+  out=$(printf '%s' "$input" | bash "$chain" hook-stop 2>&1) || rc=$?
   [ "$rc" = "$1" ] || fail "hook-stop exits $rc, not $1: $out"
 }
 
@@ -1291,6 +1347,29 @@ d_open() {
   stop 2
 }
 t 'D: the Stop hook prevents a stop while the run has no final verdict' d_open
+
+tasks_input() { # $1 = type, $2 = status of the one background task
+  jq -n --arg t "$1" --arg s "$2" '{background_tasks: [{id: "b1", type: $t, status: $s, description: "d"}]}'
+}
+
+d_subagent() {
+  use appr
+  stop 0 "$(tasks_input subagent running)"
+  stop 0 '{"background_tasks":[{"type":"shell","status":"running"},{"type":"subagent","status":"running"}]}'
+}
+t 'D: the Stop hook permits a stop while a subagent runs' d_subagent
+
+d_no_subagent() {
+  use appr
+  stop 2 '{"background_tasks":[]}'
+  stop 2 '{}'
+  stop 2 "$(tasks_input shell running)"
+  stop 2 "$(tasks_input subagent completed)"
+  stop 2 '{"background_tasks":{"a":{"type":"subagent","status":"running"}}}'
+  stop 2 'not JSON'
+  has 'no final verdict'
+}
+t 'D: the Stop hook prevents a stop with no running subagent in its input' d_no_subagent
 
 d_report_not_written() {
   use gated_np
@@ -1397,6 +1476,35 @@ e_twice() {
   [ ! -f "$SETTINGS" ] || fail "the settings file stays after two times on"
 }
 t 'E: enforce on two times does not duplicate an entry' e_twice
+
+SIDE=build-feature.enforcement
+
+e_side_file() {
+  use appr
+  ok enforce on "$ARCH"
+  [ -f ".git/$SIDE" ] || fail "no side file in the git directory"
+  out=$(git status --porcelain --untracked-files=all)
+  case "$out" in *"$SIDE"*) fail "the side file is in the working tree: $out" ;; esac
+  ok enforce off
+  [ ! -f ".git/$SIDE" ] || fail "the side file stays after off"
+}
+t 'E: the side file is in the git directory, and enforce off removes it' e_side_file
+
+e_side_worktree() {
+  use appr
+  git worktree add -q --detach "$PWD.wt"
+  cd "$PWD.wt"
+  local side
+  side="$(git rev-parse --git-dir)/$SIDE"
+  ok enforce on "$ARCH"
+  [ -f "$side" ] || fail "no side file in the git directory of the worktree: $side"
+  out=$(git status --porcelain --untracked-files=all)
+  case "$out" in *"$SIDE"*) fail "the side file is in the working tree: $out" ;; esac
+  ok enforce off
+  [ ! -f "$side" ] || fail "the side file stays after off"
+  [ ! -f "$SETTINGS" ] || fail "the settings file stays"
+}
+t 'E: enforce on and off work in a linked worktree' e_side_worktree
 
 # ---------------------------------------------------------------- F. other rules
 

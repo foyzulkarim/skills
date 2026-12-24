@@ -54,6 +54,11 @@
   `tests/save-report.test.sh` (`#57`).
 - `archive-issue` archives each timestamped review report and the report of an unattended
   run (`#57`).
+- Corrections from the first real run of `/build-feature` (`#57`): the controller ends its
+  turn while a subagent works, and the Stop hook permits that stop. The report data counts
+  each binding that an audit rejected. The controller keeps its run notes in a file. The
+  preflight checks the browser setup. The record of the settings change is in the git
+  directory, not in the working tree.
 
 ## v7.0.0 — 2026-12-04
 

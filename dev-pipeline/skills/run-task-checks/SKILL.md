@@ -95,7 +95,7 @@ The coordinator starts one audit agent for each new binding, with this prompt an
 >
 > Answer one question: **which wrong code would pass this binding?** Examine each row: the element that the step reaches, the values that it compares, and what it does not observe.
 >
-> Then check these rules. (1) Each row observes the product: the running app, a command, or stored data. A test that the implementer wrote is not the only evidence. (2) Each property that the `Expected` line or a step of the check names has its own assertion: "the error is visible below the field" needs the correct element, its visibility and its text. (3) Each assertion uses the exact values of the `Expected` line, and no assertion is weaker than it. (4) Each `assert` row has a negative control that breaks only the behavior of that row, or `none: operator` for an operator row. A judged row has `none: judged`. (5) No step, input or `Expected` line of the approved check is absent or changed.
+> Then check these rules. (1) Each row observes the product: the running app, a command, or stored data. A test that the implementer wrote is not the only evidence. (2) Each property that the `Expected` line or a step of the check names has its own assertion: "the error is visible below the field" needs the correct element, its visibility and its text. (3) Each assertion uses the exact values of the `Expected` line, and no assertion is weaker than it. (4) Each `assert` row has a negative control that breaks only the behavior of that row, or `none: operator` for an operator row. A judged row has `none: judged`. (5) No step, input or `Expected` line of the approved check is absent or changed. In a `[browser]` step, `expect-text`, `assert-url` and `expect-request` compare the whole text, path or URL, unless the step has `--contains`.
 >
 > If a wrong code passes, or a rule fails: replace `pending` in the `Audit:` field of the binding with `REJECTED, YYYY-MM-DD — <the wrong code or the rule>`. If not: replace it with `PASS, YYYY-MM-DD`. Change nothing else. If you found more than one reason, write the most important one in the field, and give the others in your reply. If the approved check itself is weak, do not reject the binding for that: say it in your reply.
 
@@ -167,11 +167,13 @@ Read `{base_directory}/artifact-template.md` when you write the first result row
 - Wait for the developer in the modes Task and All.
 - Use a browser driver other than `qa-browser.mjs`.
 - Write a result, a binding or a note into the QA file.
+- Write a file with a fixed name in a temporary folder that another agent can use. Make your own folder with `mktemp -d`, or write in `$QA_EVIDENCE`. Never overwrite a file that you did not create.
 - Change product code. The one exception is the temporary change of a negative control, in its own worktree. Never commit it.
 
 ## Reminders
 
 - Use today's date and the commit under test in the section header.
 - When done, tell the coordinator, or the developer, the status of each row and the path of the results file. For a failed row, give the row ID and its evidence: the check ID gives the task number (`C3.1` belongs to T3).
+- In a `/build-feature` run, read the QA file with the read tool or `grep`. The deny rule for its edit can also refuse a shell command that only reads it, such as `sed -n`.
 - This skill does not commit. In a `/build-feature` run, `chain.sh record` commits the bindings and the results. With no controller, the developer decides.
 - The bindings and the results are in `specs/qa/` with the other artifacts. `/archive-issue <N>` retires them.

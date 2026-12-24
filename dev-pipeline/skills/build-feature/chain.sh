@@ -50,7 +50,8 @@
 #   record    one commit of the record files of this plan: TASKS, the results, the
 #             bindings, the state record, the review reports and the report of the run
 #   next, check   can write the verdict FAIL into the state record when a frozen file changed
-#   enforce   writes .claude/settings.local.json and .claude/build-feature.enforcement
+#   enforce   writes .claude/settings.local.json, and build-feature.enforcement in
+#             the git directory
 #   The script never pushes, and never contacts a remote.
 #
 # Exit codes:
@@ -251,7 +252,8 @@ mark_section() { # $1 = attempt ID, $2 = complete or stopped
   cat "$tmpd/results.new" > "$results"
 }
 
-# Bindings: one line for each check: ID, and the first word of its Audit field.
+# Bindings: one line for each check: ID, the first word of its Audit field, and
+# the whole line that has the field.
 audits() {
   [ -f "$bindings" ] || return 0
   awk '
@@ -259,9 +261,21 @@ audits() {
     /^## / { c = "" }
     c != "" && /\*\*Audit:\*\*/ {
       a = $0; sub(/.*\*\*Audit:\*\*[ \t]*/, "", a); sub(/[ ,].*/, "", a)
-      printf "%s\t%s\n", c, a; c = ""
+      printf "%s\t%s\t%s\n", c, a, $0; c = ""
     }
   ' "$bindings"
+}
+
+# Count each REJECTED binding one time. A rebind removes the text, so the count is
+# in the state record. audit_seen keeps the last counted line of each check (it has
+# "Bound at" and the Audit field): the same line is not a new rejection.
+count_rejections() {
+  local c a text
+  audits | awk -F'\t' '$2 ~ /^REJECTED/' > "$tmpd/rejected"
+  while IFS=$'\t' read -r c a text; do
+    jset 'if .audit_seen[$c] == $t then . else .audit_seen[$c] = $t | .audit_rejected[$c] = ((.audit_rejected[$c] // 0) + 1) end' \
+      --arg c "$c" --arg t "$text"
+  done < "$tmpd/rejected"
 }
 
 row_task() { printf '%s' "$1" | sed -E 's/^C([0-9]+)\..*/T\1/'; }
@@ -281,7 +295,7 @@ dirty_code() {
     while IFS= read -r p; do
       case "$p" in
         "$tasks" | "$results" | "$bindings" | specs/reviews/* | specs/tasks/evidence/*) ;;
-        .claude/settings.local.json | .claude/build-feature.enforcement) ;;
+        .claude/settings.local.json) ;;
         scripts/qa-browser.mjs | scripts/qa-clips.mjs) ;;
         *) printf '%s\n' "$p" ;;
       esac
@@ -495,8 +509,8 @@ print_next() {
     id=$(jget .attempt.id)
     echo "attempt: $id started"
     case "$st" in
-      A | D) echo "note: the attempt did not end. A new implementer continues from the files. Then run the checks, and: record $arch end" ;;
-      *) echo "note: the attempt did not end. Run the station again from its start: record $arch start" ;;
+      A | D) echo "note: the attempt is open. Complete the station, then run: record $arch end. After an interruption: a new implementer continues from the files" ;;
+      *) echo "note: the attempt is open. Complete the station, then run: record $arch end. After an interruption: run the station again from its start, with: record $arch start" ;;
     esac
     kind=$(jget .attempt.kind)
     t=$(jget '.attempt.tasks | join(" ")')
@@ -546,7 +560,8 @@ print_next() {
       echo "report file: specs/reviews/RUN-$stem-$(jget .run.id).md"
       echo "data: gate runs $(jget '.gate.runs // 0') · attempts $(jget .attempt_seq)"
       echo "data: open operator rows: $(open_operator_rows | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
-      echo "data: bindings made again: $( { grep -c '^> \*\*Rebound:\*\*' "$bindings" 2> /dev/null || true; } | head -n 1)"
+      echo "data: bindings with a Rebound line: $( { grep -c '^> \*\*Rebound:\*\*' "$bindings" 2> /dev/null || true; } | head -n 1)"
+      echo "data: bindings that an audit rejected: $(jq -r '(.audit_rejected // {}) | if length == 0 then "0" else "\([.[]] | add) (\(keys | join(" ")))" end' "$state")"
       echo "data: changed tests and fixtures: $(changed_tests | tr '\n' ' ')"
       echo "data: review reports: $(jget '.review.reports // [] | join(" ") | if . == "" then "none" else . end')"
       echo "note: write the report file with a '**Verdict:** $(jget .verdict)' line, then run: record $arch end"
@@ -592,6 +607,7 @@ new_run() { # $1 = approval commit, $2 = plan hash, $3 = base ref, $4 = base com
     | .attempt = null
     | .queue = ($queue | split(" ") | map(select(length > 0)))
     | .failed = {} | .count = {} | .task_base = (.task_base // {})
+    | .audit_rejected = {} | .audit_seen = (.audit_seen // {})
     | .counters = {repair_rounds: {}, gate_failures: 0, review_fix_rounds: 0, env_retries: 0}
     | .gate = {commit: (.gate.commit // null), runs: 0, suite_failed: false}
     | .review = (.review // {commit: null, report: null, open: [], unusable: false})
@@ -782,6 +798,7 @@ cmd_check() {
 
 cmd_record_start() {
   local st kind t id start prev_station prev_tasks
+  count_rejections
   refresh
   [ "$(jget '.verdict // ""')" = "" ] || fail "the run has the verdict $(jget .verdict). Write the report, then run: record $arch end"
   prev_station=""
@@ -1105,6 +1122,7 @@ cmd_record() {
   case "$action" in
     start) cmd_record_start ;;
     end)
+      count_rejections # before each refusal, so that a refused end also counts
       refresh
       if [ "$(jget '.verdict // ""')" != "" ]; then
         end_report
@@ -1139,11 +1157,12 @@ cmd_record() {
 # ---------------------------------------------------------------- enforcement
 
 cmd_enforce() {
-  local action=${1:-} settings=.claude/settings.local.json side=.claude/build-feature.enforcement
+  local action=${1:-} settings=.claude/settings.local.json side
   local deny created push stop f have old
   case "$action" in
     on)
       load_plan "${2:-}"
+      side="$(git rev-parse --git-dir)/build-feature.enforcement"
       mkdir -p .claude
       created=false
       if [ ! -f "$settings" ]; then
@@ -1180,6 +1199,7 @@ cmd_enforce() {
     off)
       root=$(git rev-parse --show-toplevel 2> /dev/null) || die "not in a git repository"
       cd "$root"
+      side="$(git rev-parse --git-dir)/build-feature.enforcement"
       command -v jq > /dev/null 2>&1 || die "jq is necessary"
       if [ ! -f "$settings" ]; then
         echo "enforce: off. No settings file"
@@ -1307,7 +1327,7 @@ cmd_hook_push() {
 }
 
 cmd_hook_stop() {
-  local input dir f st
+  local input dir f st busy
   input=$(cat || true)
   dir=${CLAUDE_PROJECT_DIR:-}
   if [ -z "$dir" ]; then dir=$(printf '%s' "$input" | jq -r '.cwd // ""' 2> /dev/null || true); fi
@@ -1319,6 +1339,12 @@ cmd_hook_stop() {
     [ "$(jq -r '.final' "$f")" = true ] && continue
     st=$(jq -r 'if (.attempt.state // "") == "started" then .attempt.station else .next.station end' "$f")
     [ "$st" = operator ] && continue
+    # A running subagent starts the agent again with its result, so the stop is
+    # permitted. Input field: code.claude.com/docs/en/hooks, "Stop", read 2026-12-24.
+    if busy=$(printf '%s' "$input" | jq -r '(.background_tasks | type) == "array" and any(.background_tasks[]; .type == "subagent" and .status == "running")' 2> /dev/null) &&
+      [ "$busy" = true ]; then
+      exit 0
+    fi
     echo "The /build-feature run $(jq -r .run.id "$f") has no final verdict. The next station is $st. Run: bash \"$self\" next $(jq -r .arch "$f") — then continue the run. Only the developer can stop the run: bash \"$self\" enforce off" >&2
     exit 2
   done
