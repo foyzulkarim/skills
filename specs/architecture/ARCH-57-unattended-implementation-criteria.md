@@ -47,12 +47,12 @@ The detailed diagram is [ARCH-57-flow.svg](ARCH-57-flow.svg).
           task numbers: first all of them, later only the failed ones
                  |
                  v
- A TASK LOOP     implement + commit --> run the checks of the task --> record
-                 ^                      (first time: bind + audit)       |
+ A TASK LOOP     implement + suite + commit --> record: the task is done
+                 ^                                                       |
                  | failed task numbers                        all tasks done
                  |                                                       v
- B GATE          +---------- fail ---------- replay ALL bindings on HEAD <--+
-                                             + build + suite                |
+ B GATE          +---------- fail ---------- run ALL checks on HEAD <-------+
+                                             + build + suite, first: bind   |
                                                        |                    |
                                                      pass                   |
                                                        v                    |
@@ -72,10 +72,10 @@ A check has three layers. Each layer is frozen at its own time.
 | Layer | Content | Author | Independent reader | Frozen by |
 | ----- | ------- | ------ | ------------------ | --------- |
 | WHAT  | Criteria and task checks, in product terms | Phases 1–4, and the corrections of Phase 5 | Cold read, plan challenge, the developer | The plan hash at approval |
-| HOW   | The binding: the exact commands and assertions of a check | The first verifier of the task | A fresh audit agent, and the negative control | Its audit |
+| HOW   | The binding: the exact commands and assertions of a check | The first verifier of the check, at the gate | A fresh audit agent. Its result is advisory | Its first run |
 | PROOF | A result row with its commit | A replay of the binding, and one judge for each judged row | `chain.sh check` | The commit ID in the row |
 
-The replay also saves time. The gate runs after the tasks and after each review fix. It runs recorded commands, and does not find selectors again.
+The replay also saves time. The gate runs after the tasks and after each review fix. The first gate binds each check. A later gate runs the recorded commands, and does not find selectors again.
 
 ### Terms
 
@@ -95,7 +95,6 @@ The replay also saves time. The gate runs after the tasks and after each review 
 | Record files | TASKS, the results, the bindings, the state record and the review reports. `chain.sh record` commits them |
 | Evidence | The screenshots, clips and logs of an attempt. Evidence stays local, in one folder for each attempt, and git ignores the folder |
 | Candidate commit | The commit of an implementer that a verifier examines |
-| Repair round | One repair after a failed row in station A. `chain.sh` counts it. It is not one of the 2 focused attempts of the implementer inside a task |
 | Blocking finding | A Critical, High or Medium finding of the review |
 | Operator step | A step that only you can do. It starts with `[operator]` |
 | Operator row | A row with the `[operator]` mark on its `Expected` line. Only an operator row can be `PENDING-OPERATOR` |
@@ -285,7 +284,7 @@ At your approval, `challenge-plan` writes the approval date and the plan hash in
 | ------ | ---------- |
 | REQ, ARCH, the QA file | — |
 | TASKS | `Status`, `Blocked`, `### Evidence`, `## Decisions` |
-| A frozen binding | Only the verifier, with a reason and a new audit |
+| A frozen binding | Only the verifier, one time, with a reason |
 | Tests and fixtures that existed at the approval commit | A change is permitted, and the report lists it. The `test-coverage` review check reads each one |
 | Tests and fixtures that a task of this run added | The same rule, for each change after the task is `done` |
 
@@ -314,7 +313,7 @@ The file is `specs/reviews/RUN-<N>-<slug>.state.json`. Only `chain.sh` writes it
 | ----- | ------- |
 | Run | Run ID, approval commit, plan hash, base ref. With a second repository: its name, its base ref and its `HEAD` at the approval |
 | Attempt | Station, attempt ID, task numbers, candidate commit (one for each repository that the attempt changed), `started` or `completed` |
-| Counters | Repair rounds of the current task, gate failures in a row, review fix rounds. For the report: the audit rejections of each check (run 1) |
+| Counters | Gate failures in a row, review fix rounds |
 | Review | The commit of the last review, and the IDs of open findings |
 | Next | The next station: A, B, C, D, the report, or `operator` when the run waits for you at an operator step |
 
@@ -352,9 +351,10 @@ The mechanisms and the syntax are from the Claude Code documentation, read on 20
 
 The preflight shows the settings change, and you approve it. `/build-feature` removes it when the run ends.
 
-The report states three limits: the limit of the push hook, and these two.
+The report states four limits: the limit of the push hook, and these three.
 
 - A script cannot prove that an independent agent did a verification. The report gives the number of subagents that the controller started.
+- Nothing proves that a task check can fail. The audit of the bindings is advisory, and the report lists the weak points that it found (Q156, Q157).
 - Nothing blocks network access. The run uses only the environments in Verification Access.
 
 ### A second repository
@@ -400,8 +400,8 @@ The run is a machine with four stations. Each station has one purpose, and its o
 
 | Station | Input | Work | Output |
 | ------- | ----- | ---- | ------ |
-| A Task loop | Task numbers. For a repair, also the failed rows and their evidence | `implement`, a candidate commit, then `run-task-checks` for that task | A verified commit for each task, and its bindings |
-| B Gate | `HEAD` | The build, the suite, and a replay of all bindings | Pass, or the failed task numbers |
+| A Task loop | Task numbers. For a repair, also the failed rows and their evidence | `implement`, the full suite, a candidate commit | A commit for each task |
+| B Gate | `HEAD` | The build, the suite, and each task check. The first gate binds each check. A later gate replays the bindings | Pass, or the failed task numbers |
 | C Review | All changes since the last review, and the requirements | `review auto` | Findings, or none |
 | D Review fix | Critical, High and Medium findings | Fixes the findings only | One commit |
 
@@ -412,16 +412,15 @@ The run is a machine with four stations. Each station has one purpose, and its o
 | From | Event | Next | Counter |
 | ---- | ----- | ---- | ------- |
 | Approval | `chain.sh approve` passes | A, with all task numbers | Each counter is 0 |
-| A | Each row of the task that the agent can run is `PASS`, and a task number is left | A, with the next task | — |
-| A | A row is `FAIL`, and its task had fewer than 2 repair rounds | A, with a repair of the task of that row | Repair rounds: +1 |
-| A | A row is `FAIL` after 2 repair rounds, or the implementer sets the task to `blocked` | Report, `FAIL` | — |
+| A | The work of the task is committed, and a task number is left | A, with the next task | — |
+| A | The implementer sets the task to `blocked` | Report, `FAIL` | — |
 | A | Each task number of the input is `done` | B | — |
-| A or B | A row is `UNKNOWN`, environment | The same station, one more try. Then: report, `INCOMPLETE` | — |
-| A or B | A row is `UNKNOWN`, plan | Report, `INCOMPLETE` | — |
+| B | A row is `UNKNOWN`, environment | The same station, one more try. Then: report, `INCOMPLETE` | — |
+| B | A row is `UNKNOWN`, plan | Report, `INCOMPLETE` | — |
 | Each station | `chain.sh check` finds that an agent changed a frozen file | Report, `FAIL`. The report names the file | — |
-| B | The build fails, or the suite fails and no row is `FAIL` | A, with a repair that has no task number. Then B | Gate failures: +1. No repair round counter |
-| B | A row is `FAIL`, and the product is wrong | A, with the failed task numbers. If the suite also failed, each repair gets its output | Gate failures: +1. Repair rounds: 0 for each of these tasks |
-| B | A binding does not resolve | A fresh verifier decides. Old binding: a new binding and a new audit, then the gate runs that row again and continues. Product failure: the row is `FAIL` | — |
+| B | The build fails, or the suite fails and no row is `FAIL` | A, with a repair that has no task number. Then B | Gate failures: +1 |
+| B | A row is `FAIL`, and the product is wrong | A, with the failed task numbers. If the suite also failed, each repair gets its output | Gate failures: +1 |
+| B | A binding does not resolve | A fresh verifier decides. Old binding: a new binding, then the gate runs that row again and continues. Product failure: the row is `FAIL` | — |
 | B | The third gate failure in a row | Report, `FAIL` | — |
 | B | The build and the suite pass, and each row that the agent can run is `PASS` | C. If no code changed since the last review and nothing is open: the report | Gate failures: 0 |
 | C | A blocking finding is open, and station D ran fewer than 2 times | D | — |
@@ -441,29 +440,26 @@ The controller starts each other agent. No step needs a subagent to start a suba
 | ----- | ------- | ---- | ------ | -------- |
 | Controller: the main agent | All | The output of `chain.sh next`, and the result of each agent | Nothing. It gives the results of one agent to the next. In station C it dispatches the review checks itself, and compiles the report with the template | Write code. Judge a result |
 | Implementer | A, D | A: the task. For a repair, also the failed rows, their evidence and the diff since the task passed. D: the blocking findings of one review | Code, tests, a commit, and `## Decisions` in TASKS | Set a task to `done`. Edit a binding or a result. Undo the work of another task or of a review fix. Weaken or delete a test of another task. Repair a task in station D. Run a remote action |
-| Verifier | A, B | The approved list, the other artifacts, the candidate commit and the diff command | Bindings (the first time for a task), results and evidence | Get the reasoning of the implementer. Add, remove, change or replace a check |
-| Audit agent | A, and B after a new binding | The approved check and its binding | The audit result of the binding | — |
-| Judge: one for each `judge` and `judge-visual` row | A, B | Only the pass rule and the evidence | The result of the row, after the evidence | Excuse a failed row as minor |
+| Verifier | B, `operator` | The approved list, the other artifacts, the candidate commit and the diff command | Bindings (the first time for a check), results and evidence | Get the reasoning of the implementer. Add, remove, change or replace a check |
+| Audit agent | B, after a new binding | The checks of one task group and their new bindings | Nothing. It replies with the weak points, for the report | Change a file |
+| Judge: one for each `judge` and `judge-visual` row | B, `operator` | Only the pass rule and the evidence | The result of the row, after the evidence | Excuse a failed row as minor |
 | Review check | C | The input that `review` dispatches | Findings | Change a file |
 
 ### Station A: task loop
 
 1. The controller starts an implementer for the next task number, in the order of the dependencies.
 2. The implementer builds the task, runs the task's own tests and the full suite, and commits the candidate. `chain.sh record` sets the status to `in progress` at the start of each attempt, and it stays.
-3. The controller starts a fresh verifier with the checks of this task and the candidate commit.
-4. The first time, the verifier writes the binding of each check and runs it. A fresh audit agent then reads each binding. The negative control of a row runs at its first `PASS`. An operator row gets its binding and its audit here, and its result is `PENDING-OPERATOR`.
-5. If a row fails, the controller gives the failed row and its evidence to an implementer. The repair is a new commit. Then the checks of the task run again, with the same bindings.
-6. If all rows pass, `chain.sh record` sets the status to `done` and commits the records. Then the next task starts.
+3. `chain.sh record` sets the status to `done` when the work is committed, and commits the records. Then the next task starts. No task check runs in station A: the gate runs each one (Q154).
 
 The first time, the input is all task numbers. After a failure at the gate, it is only the failed ones. The check ID gives the number: if `C3.1` fails, the input is T3.
 
 A failed row gets a test first, when a test can observe it. Stations A and D use the task modes.
 
-**Repair scope.** The failed task owns the repair request. The cause can be in another task or in a review fix, so the implementer also gets the diff since the task passed. For a first failure, that is the diff of the candidate.
+**Repair scope.** The failed task owns the repair request. The cause can be in another task or in a review fix, so the implementer also gets the diff since the last gate pass. Before the first gate pass, that diff starts before the candidate of the task.
 
 - The repair can change the file that caused the failure, also when another task owns it. The implementer records the file and the reason in `## Decisions`.
 - It must not undo the work of another task or of a review fix to make the check pass. It must not weaken or delete a test of another task.
-- The checks of each task that owns or also touches a changed file run again in station A. A failed row there starts a repair of its own task, and no counter goes to 0. The gate then runs all checks.
+- After the repair, the gate runs all checks again.
 - The `task-completion` review check accepts a file that a recorded repair decision names.
 
 ### Station B: gate
@@ -472,16 +468,17 @@ The gate runs on `HEAD`, in this order:
 
 1. `chain.sh check`.
 2. The build and the full test suite, with the commands from Verification Access. A failed build stops the gate. A failed suite does not: the gate continues, so one return has all failures.
-3. A replay of all `assert` bindings.
+3. Each task check. A check with a binding is replayed. A check with no binding is bound first: one verifier binds and runs the checks of one task group, and one verifier works at a time (Q155).
 4. One fresh judge for each `judge` and `judge-visual` row. A judged row does not run when an `assert` row of the same check fails.
+5. One audit agent for each task group that has a new binding. It reports the weak points for the report of the run. Its result is advisory: it blocks no row, and no binding is written again because of it (Q156).
 
 Only a pass opens the review. The gate does not repair anything: it sends the failed task numbers to station A.
 
 | Gate result | Action |
 | ----------- | ------ |
 | A row fails, and the product is wrong | The task number goes to A. If the suite also failed, the repair gets its output |
-| A binding does not resolve, such as a selector that a review fix renamed | A fresh verifier decides: product failure or old binding. It can bind one time again, with a reason and a new audit. The gate then runs that row again and continues. This is not a repair round |
-| The build fails, or the suite fails and no row is `FAIL` | A repair with no task number goes to A. The implementer gets the output and the diff since the last gate pass. Before the first gate pass, the diff starts at the approval commit. After the repair commit, the gate runs again. This repair has no repair round counter: the gate failure counter limits it |
+| A binding does not resolve, such as a selector that a review fix renamed | A fresh verifier decides: product failure or old binding. It can bind one time again, with a reason. The gate then runs that row again and continues |
+| The build fails, or the suite fails and no row is `FAIL` | A repair with no task number goes to A. The implementer gets the output and the diff since the last gate pass. Before the first gate pass, the diff starts at the approval commit. After the repair commit, the gate runs again. The gate failure counter limits it |
 
 ### Station C: review
 
@@ -503,7 +500,6 @@ Each finding gets `fix`, `won't-fix` (with a reason) or `defer`, and an entry in
 
 | Counter | Counts | Limit | Starts again at 0 | At the limit |
 | ------- | ------ | ----- | ----------------- | ------------ |
-| Repair rounds of a task | Each repair after a failed row in station A | 2 | When the gate sends the task to A. Not when its checks run again inside one visit | The task is `blocked`. Stop, verdict `FAIL` |
 | Gate failures in a row | Each gate that sends work to A | 2 | After a gate pass | The third failure stops the run, verdict `FAIL` |
 | Review fix rounds | Each time station D runs | 2 | Never in one run | A review with a blocking finding after round 2 gives `FAIL` |
 
@@ -518,14 +514,14 @@ These do not count as a round: the implementer's own attempts inside one task, a
 | `PASS` | The evidence meets the criterion | — |
 | `FAIL` | The evidence does not meet it. No "minor" exception | Repair in station A |
 | `UNKNOWN`, environment | The app, the env or a driver failed, or the running revision is not proven | One more try. Then stop, verdict `INCOMPLETE` |
-| `UNKNOWN`, plan | The check cannot run as written, or no binding passes its audit | Stop, verdict `INCOMPLETE`. Use the amendment path of section 5 |
+| `UNKNOWN`, plan | The check cannot run as written | Stop, verdict `INCOMPLETE`. Use the amendment path of section 5 |
 | `PENDING-OPERATOR` | The `Expected` line has the `[operator]` mark, and the step needs you | Continue. See below |
 
 **Operator rows.**
 
 1. An `[operator]` step is the last step of its check. The steps before it run. Each `Expected` line with the `[operator]` mark is `PENDING-OPERATOR`. A line with no mark gets a normal result.
-2. An operator row gets its binding and its audit in station A. Its negative control runs at its first `PASS`, if the control needs no operator step. If it does, the binding says `none: operator`, and the report lists the row.
-3. A task passes station A, and the gate passes, when each row that the agent can run is `PASS`.
+2. An operator row gets its binding at the gate, with the other rows of its check.
+3. The gate passes when each row that the agent can run is `PASS`.
 4. The review runs. A `PENDING-OPERATOR` row is not a finding. The best possible verdict is `INCOMPLETE`.
 5. The report gives the operator steps as exact commands, in order, so that you can prepare.
 6. Run `/build-feature` again. When each task is `done`, the next station is `operator`: each open check runs from its first step, with you present, and waits at the `[operator]` step. After you do the step, the check continues. Then the full gate runs. A failure starts the normal loops.
@@ -565,21 +561,21 @@ The implementer runs the full suite, as today (`implement/task-procedure.md`). W
 
 ### run-task-checks
 
-It replaces `plan-qa` and `execute-qa`. A fresh verifier runs it with no operator: in station A for one task, and in station B for all tasks.
+It replaces `plan-qa` and `execute-qa`. A fresh verifier runs it with no operator, in station B, for all tasks.
 
-**Bind (station A, the first time for a task).**
+**Bind (station B, the first time for a check).** One verifier binds the checks of one task group.
 
 1. Read each check of the approved list. Do not add, remove, change or replace a check.
 2. Write the binding of each row in `specs/qa/QA-BINDINGS-<N>-<slug>.md`. `docs/criterion-format.md` ("Bindings") has the format and the binding rules.
-3. Run the binding on the candidate commit. Run the negative control of a row at its first `PASS`. A control that does not fail rejects the binding, in the same way as the audit.
+3. Run the binding on the commit under test. After its first run, the binding is frozen.
 
-Judged rows have no negative control in 8.0.0. The `Fail if` example of the pass rule calibrates the judge. An operator row has a negative control only if the control needs no operator step ("Operator rows").
+The `Fail if` example of the pass rule calibrates the judge of a judged row. A binding has no negative control (Q157).
 
 A `ui` case asserts `console-errors`, for one case at a time. The test setup for `console.error` stays in the consumer project.
 
-**Audit.** A fresh agent reads the approved check and its binding. It answers: "Which wrong code would pass this binding?" It also checks the binding rules. A rejected binding goes back to the verifier one time. After a second rejection, the row is `UNKNOWN`, plan.
+**Audit.** A fresh agent reads the checks of one task group and their new bindings. It answers: "Which wrong code would pass this binding?" It also checks the binding rules. Its result is advisory: it reports the weak points for the report of the run, and it blocks no row (Q156).
 
-**Run (stations A and B).**
+**Run (station B).**
 
 1. Start or restart the app from the commit under test, with the Start command. If the app cannot be shown to run that commit, each row that needs the app is `UNKNOWN`.
 2. Run the Setup section, then the bindings in the order of the QA file. Run the Reset steps between checks.
@@ -624,9 +620,9 @@ The report has the items that need you first, in this order:
 2. `UNKNOWN` rows and operator steps, as exact commands.
 3. Decisions that the agent made, to confirm.
 4. Open findings and Manual findings.
-5. Each changed test, fixture and binding, each operator row with no negative control, and each accepted risk from the challenge log.
+5. Each changed test, fixture and binding, each weak point that an audit agent reported, and each accepted risk from the challenge log.
 6. Judged rows, with the paths to screenshots and clips. The paths are local.
-7. The number of rounds, gate runs and subagents, the time of each gate run, the number of bindings that the audit rejected or that were made again, and the three limits of section 6.
+7. The number of rounds, gate runs and subagents, the time of each gate run, the number of bindings that were made again, and the four limits of section 6.
 
 ## 8. Change Footprint
 
@@ -751,7 +747,7 @@ This table lists the behavior that can be lost when `plan-qa` and `execute-qa` a
 | A push in another form, such as `git -C <path> push` | The hook blocks it |
 | The suite fails, and a row is `FAIL` | `next` gives A with the task number of the row |
 | The suite fails, and no row is `FAIL` | `next` gives A with a repair that has no task number |
-| In one visit, the repair of T1 fails a check of T3, and the repair of T3 fails a check of T1 | No counter goes to 0. The third repair of one task gives the verdict `FAIL` |
+| Station A ends with a committed task, and the results file has no section | The task is `done`. `next` gives the next task, or B |
 | An operator row has `PASS`, and a code commit follows | The row is `PENDING-OPERATOR` again |
 | The next station is `operator` | `check` permits a stop |
 | A second start after a final verdict | A new run ID. Each counter is 0. The bindings stay |
@@ -791,3 +787,14 @@ You decided these on 2026-12-23. They replace the disposable example of the earl
 | Q138 | In run 2, you make one commit from a second terminal that breaks a task that is `done`, before the gate. The gate must find it and send that task to station A |
 | Q139 | The operator row of run 2 is added on purpose in Phase 4: one check gets an `[operator]` step |
 | Q140 | The version stays 8.0.0 before the runs. A defect that a run finds is corrected on the same branch, with an update of the 8.0.0 entry of `CHANGELOG.md` |
+
+**Corrections after the time measurement (2026-12-25).** The developer measured run 1 and the first four tasks of run 2. The task checks took about 75% of each run, the implementers about 10%, and no task check found a product defect in 11 tasks. `specs/context/57.md`, "Time measurement and the corrections", has the numbers. The developer decided these on 2026-12-25. They replace the earlier text of sections 1, 6 and 7, which now states them.
+
+| Q | Decision |
+| - | -------- |
+| Q154 | Station A ends after the implementer's commit. The implementer runs the full suite before it commits. No task check runs in station A |
+| Q155 | The gate runs each task check. The first gate binds each check: one verifier for each task group, one at a time. A later gate replays the bindings |
+| Q156 | The audit of the bindings is advisory. One audit agent reads the new bindings of one task group, and reports the weak points for the report. It writes no file, it blocks no row, and no binding is written again because of it |
+| Q157 | A binding has no negative control. The report states the limit: nothing proves that a task check can fail |
+| Q158 | The limit of 2 repair rounds for a task is removed. A failed row now comes only from the gate, so the limit of 2 gate failures in a row bounds the repairs |
+| Q159 | Open: the number of criteria of a plan. `check-criteria.sh` requires one check row for each criterion. This needs its own design discussion |
