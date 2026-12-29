@@ -1,6 +1,6 @@
 ---
 name: build-feature
-description: "Runs an approved plan with no developer at the screen, in Claude Code only: implements each task, runs its task checks, runs the gate on the full list, reviews, fixes the findings, and writes one report (specs/reviews/RUN-<N>-<slug>-<run ID>.md). A script keeps the state and decides each next step. Use only when the user asks to run /build-feature or to build the feature unattended — never trigger automatically."
+description: "Runs an approved plan with no developer at the screen, in Claude Code only: implements each task, runs the gate with each task check, reviews, fixes the findings, and writes one report (specs/reviews/RUN-<N>-<slug>-<run ID>.md). A script keeps the state and decides each next step. Use only when the user asks to run /build-feature or to build the feature unattended — never trigger automatically."
 model: inherit
 color: steelblue
 ---
@@ -18,8 +18,8 @@ You are the **controller** of an unattended run. The developer approved the plan
 
 | Station | Work | Who does it |
 |---------|------|-------------|
-| A Task loop | Implement one task, commit, run its task checks | An implementer, then a verifier |
-| B Gate | The build, the full suite, and each binding again, on `HEAD` | A verifier |
+| A Task loop | Implement one task, run the full suite, commit | An implementer |
+| B Gate | The build, the full suite, and each task check, on `HEAD`. The first gate binds each check | The verifiers |
 | C Review | The review checks on the change set | You dispatch them. Each check is an agent |
 | D Review fix | Fix the Critical, High and Medium findings | An implementer |
 
@@ -91,23 +91,21 @@ Repeat until `CHAIN next <ARCH>` prints `station: none`:
 
 | `station:` | Do this, in order |
 |------------|-------------------|
-| `A`, `kind: task` or `repair` | 1. `CHAIN record <ARCH> start`: it gives the attempt ID.<br>2. Start an implementer (the prompts below). Wait for its result (see "Wait for a subagent").<br>3. `CHAIN next <ARCH>`: read `checks to run`.<br>4. Run the task checks of those tasks: follow `/run-task-checks`, mode Task, as its coordinator. Give the verifier the station `A`, the attempt ID and the commit `HEAD`. Then the audit agents, then the judges.<br>5. `CHAIN record <ARCH> end` |
+| `A`, `kind: task` or `repair` | 1. `CHAIN record <ARCH> start`: it gives the attempt ID.<br>2. Start an implementer (the prompts below). Wait for its result (see "Wait for a subagent").<br>3. `CHAIN record <ARCH> end`. No task check runs here: the gate runs each one |
 | `A`, `kind: suite` | 1. `CHAIN record <ARCH> start`.<br>2. Start an implementer with the suite repair prompt.<br>3. `CHAIN record <ARCH> end` |
-| `B` | 1. `CHAIN record <ARCH> start`.<br>2. Follow `/run-task-checks`, mode All, as its coordinator, with the station `B`, the attempt ID and the commit `HEAD`. The verifier runs the build and the full suite first, and writes the rows `build` and `suite`. Then the judges.<br>3. `CHAIN record <ARCH> end` |
+| `B` | 1. `CHAIN record <ARCH> start`.<br>2. Follow `/run-task-checks`, mode All, as its coordinator, with the station `B`, the attempt ID and the commit `HEAD`. The first verifier runs the build and the full suite first, and writes the rows `build` and `suite`. A check with no binding is bound first. Then the judges, and the audit agents for the new bindings.<br>3. `CHAIN record <ARCH> end` |
 | `C` | 1. `CHAIN record <ARCH> start`.<br>2. Follow `/review`, with the input `Review auto against <ARCH>` and the lines `review:`, `diff:`, `review report:` and `changed tests:` of `next`. Dispatch the checks yourself. The `save-report.sh` script of that skill writes the report and prints its path.<br>3. `CHAIN record <ARCH> end --report <path>`. The script reads the open blocking findings, and the required checks with no usable report, from the two lines below the verdict of the report |
 | `D` | 1. `CHAIN record <ARCH> start`.<br>2. Start an implementer with the review fix prompt, the findings of the `findings:` line and the path of the `review report:` line.<br>3. `CHAIN record <ARCH> end` |
 | `operator` | The developer is present. 1. `CHAIN record <ARCH> start`.<br>2. Follow `/run-task-checks`, mode Operator, with the station `operator` and the attempt ID. Each open check runs from its first step, and waits for the developer at its `[operator]` step.<br>3. `CHAIN record <ARCH> end` |
 | `report` | Write the report (see "The Report"). Then `CHAIN record <ARCH> end`, then `CHAIN enforce off` |
 
-**An attempt that did not end.** `next` prints `attempt: <ID> started` while an attempt is open, also in the normal flow. After an interruption or a compaction, the attempt is open and you did not start its work in this context. Then, for station A or D, a new implementer continues from the files, and the checks run with a new attempt: `CHAIN record <ARCH> start`. For station B or C, run the station again from its start.
-
-**A rejected binding.** When `record end` says that a binding has no `Audit: PASS`: start the audit agent if it did not run. After a rejection, the verifier binds again with a new attempt (`CHAIN record <ARCH> start`), as `/run-task-checks` describes.
+**An attempt that did not end.** `next` prints `attempt: <ID> started` while an attempt is open, also in the normal flow. After an interruption or a compaction, the attempt is open and you did not start its work in this context. Then, for station A or D, a new implementer continues from the files. For station B or C, run the station again from its start, with a new attempt: `CHAIN record <ARCH> start`.
 
 **Wait for a subagent.** When a subagent works in the background, end your turn with one line that names the agent and the attempt. Its result starts you again. Do not poll with `sleep`, and do not write a wait script. If the Stop hook blocks this stop, the harness gave the hook no task list: then wait with one long command for each try, such as `sleep 240`.
 
 **The Stop hook.** If you try to end your turn before the run has a verdict, and no subagent is at work, the hook gives you the next command. Continue the run. The hook permits the stop while a subagent runs, because its result starts you again. At the station `operator` it permits the stop, because you wait for the developer.
 
-**The run notes.** Keep one file, `.qa-evidence/run-notes-<run ID>.md`. A context compaction loses what is only in your context. After each subagent returns, add one line: the attempt ID, the role, the model, and what the report needs from the reply. That is each decision, each remote action, each rejected audit with its reason, each weak check that an audit agent names, and each product defect outside the plan. Write the report from this file and from the `data:` lines.
+**The run notes.** Keep one file, `.qa-evidence/run-notes-<run ID>.md`. A context compaction loses what is only in your context. After each subagent returns, add one line: the attempt ID, the role, the model, and what the report needs from the reply. That is each decision, each remote action, each `weak` line of an audit agent, and each product defect outside the plan. Write the report from this file and from the `data:` lines.
 
 ## The Agents
 
@@ -161,12 +159,13 @@ A `won't-fix` or a `defer` on a Critical, High or Medium finding keeps the findi
 2. Each `UNKNOWN` row with its reason, and each open operator row with its steps as exact commands, in order, from the bindings.
 3. Each decision that an agent made: the rows of `## Decisions` in TASKS. Each remote action that an implementer named and did not run.
 4. Each open finding of the last review. Each Low and Manual finding of each review report of the `data: review reports:` line: a later review examines only the open blocking findings and the new changes, so an earlier report can have a finding that the last report does not repeat. Give the path of each report.
-5. Each changed test and fixture (the `data:` line), each binding that an audit rejected or that has a `Rebound:` line, each operator row with no negative control, and each accepted risk of the challenge log.
+5. Each changed test and fixture (the `data:` line), each `weak` line of an audit agent (from the run notes), each binding with a `Rebound:` line, and each accepted risk of the challenge log.
 6. Each judged row, with the local paths of its screenshots and clips.
-7. The numbers: repair rounds, gate runs, review fix rounds, the subagents that you started (from the run notes), the bindings that an audit rejected, and the bindings with a `Rebound:` line (the two `data:` lines).
-8. The three limits of the run:
+7. The numbers: gate runs, review fix rounds, the subagents that you started (from the run notes), and the bindings with a `Rebound:` line (the `data:` lines).
+8. The four limits of the run:
    - The push hook cannot see a push, or a `gh pr create`, inside a script that an agent runs.
    - A script cannot prove that an independent agent did a verification. The report gives the number of subagents.
+   - Nothing proves that a task check can fail. The audit of the bindings is advisory: part 5 has its `weak` lines.
    - Nothing blocks network access. The run uses only the environments in "Verification Access".
 
 Then run `CHAIN record <ARCH> end`: it commits the report and closes the run. Then run `CHAIN enforce off`. Tell the developer the verdict and the path of the report. The developer opens the pull request.
@@ -190,7 +189,7 @@ Then run `CHAIN record <ARCH> end`: it commits the report and closes the run. Th
 
 ## Reminders
 
-- The limits are in the script: 2 repair rounds for a task, 2 gate failures in a row, 2 review fix rounds. You do not count them.
+- The limits are in the script: 2 gate failures in a row, and 2 review fix rounds. You do not count them.
 - A result is valid for one commit. A code change after a gate pass sends the run back to the gate.
 - The records (TASKS status, bindings, results, state, reports) are committed by `CHAIN record`. Do not commit them yourself.
 - The evidence in `.qa-evidence/` is local and is not in git. The report names local paths.

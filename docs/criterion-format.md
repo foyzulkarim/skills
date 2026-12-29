@@ -31,7 +31,7 @@ Three layers are frozen, each at its own time:
 | Layer | Content | Frozen by |
 | ----- | ------- | --------- |
 | WHAT  | Criteria and task checks | The plan hash at approval |
-| HOW   | Bindings | The audit of the binding |
+| HOW   | Bindings | The first run of the binding |
 | PROOF | Results | The commit ID in each result |
 
 Strict rules:
@@ -249,36 +249,32 @@ The plan hash is the first 12 characters of the SHA-256 of REQ, ARCH, TASKS and 
 
 ## Bindings
 
-A binding is the exact method that proves one row. `run-task-checks` writes it the first time that it runs a task. A fresh agent audits it. After that, the gate runs the same binding again on each new commit.
+A binding is the exact method that proves one row. `run-task-checks` writes it the first time that it runs the check. After that, the gate runs the same binding again on each new commit. A fresh agent reads the new bindings and reports the weak points. Its audit is advisory.
 
 ```markdown
 ## C3.1
 
-> **Bound at:** [commit] · **Audit:** PASS, YYYY-MM-DD
+> **Bound at:** [commit]
 
-| Row         | Steps                              | Assertion                    | Negative control                         |
-| ----------- | ---------------------------------- | ---------------------------- | ---------------------------------------- |
-| C3.1 / R1.1 | `[bash] …` or `[browser] …`        | [what the output must be]    | [the change, and the result that must fail] |
+| Row         | Steps                              | Assertion                    |
+| ----------- | ---------------------------------- | ---------------------------- |
+| C3.1 / R1.1 | `[bash] …` or `[browser] …`        | [what the output must be]    |
 ```
 
 The steps use the format of the current QA plans: a `[bash]` or `[browser]` tag, driver commands with relative URLs, and env names for secrets. The rows of one check are one sequence: the steps have one numbering through the check.
 
-The `Audit` field is `pending` until the audit agent writes `PASS, YYYY-MM-DD` or `REJECTED, YYYY-MM-DD — <reason>`. A result row counts only when its binding has `Audit: PASS`.
-
-The file starts with one `## Run setup` section: the Start command, the shell setup, the preconditions, the identities and the setup states. They come from "Verification Access" in ARCH and from the `## Setup` table of the QA file. The audit agent reads this section with each binding.
+The file starts with one `## Run setup` section: the Start command, the shell setup, the preconditions, the identities and the setup states. They come from "Verification Access" in ARCH and from the `## Setup` table of the QA file. The audit agent reads this section with the bindings.
 
 ### Rules
 
 1. Observe the product: the running app, a command, or stored data. A test that the implementer wrote is not sufficient as the only evidence.
 2. Write one assertion for each property of the `Expected` line. "The error is visible below the field" needs the correct element, its visibility and its text.
 3. Use the exact values of the `Expected` line.
-4. Give each `assert` row a negative control. Rule 8 has the one exception. Break the behavior in a temporary worktree of the commit under test: the assertion must fail there. When that is not practical, use an input or a state that must fail.
-5. Run the control at the first `PASS` of the row. Record the baseline pass and the control failure. A control that does not fail rejects the binding: it goes back to the verifier one time, with a new audit. After a second rejection, the row is `UNKNOWN`, plan. A control that fails for another reason is not valid, and the row is `UNKNOWN`, environment.
-6. `judge` and `judge-visual` rows have no negative control: write `none: judged`. Their steps collect the evidence, and the pass rule is the assertion.
-7. Do not change a binding after its audit. If it no longer resolves, only the verifier can write it again, one time, with a new audit. A `> **Rebound:** [commit] — [reason]` line below the `Bound at` line gives the reason.
-8. Bind and audit an operator row with the other rows of its check. Its steps contain the `[operator]` step. Its negative control runs at its first `PASS`, if the control needs no operator step. If it does, write `none: operator`.
+4. For `judge` and `judge-visual` rows, the steps collect the evidence, and the pass rule is the assertion.
+5. Do not change a binding after its first run. If it no longer resolves, only the verifier can write it again, one time. A `> **Rebound:** [commit] — [reason]` line below the `Bound at` line gives the reason.
+6. Bind an operator row with the other rows of its check. Its steps contain the `[operator]` step.
 
-The audit agent answers one question for each binding: "Which wrong code would pass this binding?"
+The audit agent answers one question for each binding: "Which wrong code would pass this binding?" It reports each weak binding. It blocks no row.
 
 ## Results
 
@@ -360,7 +356,7 @@ The script checks form, not meaning. These checks need a reader:
 | The checks of one requirement prove it together | Plan challenge, questions 5 to 8 |
 | No two criteria conflict | Plan challenge, question 9 |
 | The list proves what the developer wants                         | The developer, in the walkthrough |
-| The binding proves its check                                     | The audit agent |
+| The binding proves its check                                     | The audit agent, as advice in the report of the run |
 
 ## Example
 
@@ -478,15 +474,15 @@ Task checks:
 | 3   | R2     | —     | No gap found. C2.1 runs the full path: the page, the registration and the error | covered by C2.1 |
 ```
 
-Bindings, written by `run-task-checks` after T1 is implemented:
+Bindings, written by `run-task-checks` at the first gate:
 
 ```markdown
 ## C1.1
 
-> **Bound at:** 1a2b3c4 · **Audit:** PASS, 2026-12-23
+> **Bound at:** 1a2b3c4
 
-| Row         | Steps                                                        | Assertion                    | Negative control                                              |
-| ----------- | ------------------------------------------------------------ | ---------------------------- | ------------------------------------------------------------- |
-| C1.1 / R1.1 | `[bash]` send the registration to the local app, print the status | The output is `409`     | Worktree with no duplicate check: the output is `201`         |
-| C1.1 / R1.2 | `[bash]` count the accounts before and after the registration | The two counts are the same | The same worktree: the second count is larger by 1            |
+| Row         | Steps                                                        | Assertion                    |
+| ----------- | ------------------------------------------------------------ | ---------------------------- |
+| C1.1 / R1.1 | `[bash]` send the registration to the local app, print the status | The output is `409`     |
+| C1.1 / R1.2 | `[bash]` count the accounts before and after the registration | The two counts are the same |
 ```

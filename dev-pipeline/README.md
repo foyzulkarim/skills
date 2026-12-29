@@ -66,8 +66,8 @@ After the approval of Phase 5, [`/build-feature`](./skills/build-feature/SKILL.m
 
 | Station | Work |
 |---|---|
-| A Task loop | Implement one task, commit, and run its task checks |
-| B Gate | The build, the full suite, and each binding again, on `HEAD` |
+| A Task loop | Implement one task, run the full suite, and commit |
+| B Gate | The build, the full suite, and each task check, on `HEAD`. The first gate binds each check |
 | C Review | The review checks on the change set |
 | D Review fix | Fix the blocking findings, then the gate again |
 
@@ -79,7 +79,7 @@ Run QA when the change has a running surface to verify. Choose whether to run QA
 
 | Skill | Purpose |
 |---|---|
-| [`/run-task-checks`](./skills/run-task-checks/SKILL.md) | Proves the work against the running product, and writes the results to a separate file. With approved task checks, it binds each check one time to exact commands, has a fresh agent audit each binding, and runs the bindings on a commit. With no specs, it builds a QA plan from a PR or branch diff or a bug report, with coverage, guards, identities, expected results, and operator steps, and runs it |
+| [`/run-task-checks`](./skills/run-task-checks/SKILL.md) | Proves the work against the running product, and writes the results to a separate file. With approved task checks, it binds each check one time to exact commands, and runs the bindings on a commit. A fresh agent reports the weak bindings. With no specs, it builds a QA plan from a PR or branch diff or a bug report, with coverage, guards, identities, expected results, and operator steps, and runs it |
 
 | Input | Command |
 |---|---|

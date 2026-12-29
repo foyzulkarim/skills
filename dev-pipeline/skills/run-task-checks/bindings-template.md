@@ -4,7 +4,7 @@
 > **Issue:** [#123 for a GitHub issue, XYZ-123 for a Jira key] _(omit this row entirely when there is no linked issue)_
 > **Architecture:** specs/architecture/ARCH-<N>-<slug>.md
 
-_A binding is the exact method that proves one row. The verifier writes it one time. A fresh agent audits it. After that, each run uses the same binding._
+_A binding is the exact method that proves one row. The verifier writes it one time, the first time that it runs the check. After that, each run uses the same binding. An audit agent reads the new bindings and reports the weak points. It changes nothing._
 
 ## Run setup
 
@@ -50,22 +50,22 @@ _One row for each row of the `## Setup` table of the QA file, with the exact com
 
 ## C1.1
 
-> **Bound at:** [commit] · **Audit:** pending
+> **Bound at:** [commit]
 
-| Row         | Steps | Assertion | Negative control |
-|-------------|-------|-----------|------------------|
-| C1.1 / R1.1 | 1. [bash] `[command] > "$QA_EVIDENCE/C1.1-before"`<br>2. [bash] `test "$([command])" = 409`  Guard: [what to do, not the simple thing] — [why] | Step 2 exits 0: the status is `409` | Worktree control: [the smallest change that breaks this row]. Step 2 exits 1 |
-| C1.1 / R1.2 | 3. [bash] `test "$([command])" = "$(cat "$QA_EVIDENCE/C1.1-before")"` | Step 3 exits 0: the value equals the value of step 1 | The same worktree control: step 3 exits 1 |
+| Row         | Steps | Assertion |
+|-------------|-------|-----------|
+| C1.1 / R1.1 | 1. [bash] `[command] > "$QA_EVIDENCE/C1.1-before"`<br>2. [bash] `test "$([command])" = 409`  Guard: [what to do, not the simple thing] — [why] | Step 2 exits 0: the status is `409` |
+| C1.1 / R1.2 | 3. [bash] `test "$([command])" = "$(cat "$QA_EVIDENCE/C1.1-before")"` | Step 3 exits 0: the value equals the value of step 1 |
 
 ## C2.1
 
-> **Bound at:** [commit] · **Audit:** pending
+> **Bound at:** [commit]
 
-| Row                    | Steps | Assertion | Negative control |
-|------------------------|-------|-----------|------------------|
-| C2.1 / R2.1            | 1. [browser] `goto /[path]`<br>2. [browser] `[driver command]`<br>3. [browser] `assert-visible "css=[selector]"`<br>4. [browser] `get-text "css=[selector]"` | Pass rule of R2.1, on the text of step 4 | none: judged |
-| C2.1 / R2.2            | 5. [browser] `viewport 1280 720`<br>6. [browser] `screenshot "$QA_EVIDENCE/screens/C2.1-R2.2.png"` | Pass rule of R2.2, on the screenshot of step 6 | none: judged |
-| C2.1 / R2.3 [operator] | 7. [browser] `console-errors`<br>8. [operator] [the step of the check, word for word]<br>9. [bash] `[command]` | Step 9 exits 0: [what the output must be] | none: operator |
+| Row                    | Steps | Assertion |
+|------------------------|-------|-----------|
+| C2.1 / R2.1            | 1. [browser] `goto /[path]`<br>2. [browser] `[driver command]`<br>3. [browser] `assert-visible "css=[selector]"`<br>4. [browser] `get-text "css=[selector]"` | Pass rule of R2.1, on the text of step 4 |
+| C2.1 / R2.2            | 5. [browser] `viewport 1280 720`<br>6. [browser] `screenshot "$QA_EVIDENCE/screens/C2.1-R2.2.png"` | Pass rule of R2.2, on the screenshot of step 6 |
+| C2.1 / R2.3 [operator] | 7. [browser] `console-errors`<br>8. [operator] [the step of the check, word for word]<br>9. [bash] `[command]` | Step 9 exits 0: [what the output must be] |
 
 ---
 
@@ -86,11 +86,6 @@ _Rules for the bindings. The audit agent checks them._
 9. _**State.** A check must not depend on state that an earlier check made, unless the QA file says so in its `Needs:` line. The run makes and resets the states of the Setup states table. If a check can make other data, such as a new account, its last steps remove that data. This includes data that exists only when the product is wrong._
 10. _**A step that can run only where the process is local** (a log file, a direct database read) has the tag `[bash local-only]`. Against a remote base, its row is `UNKNOWN`, environment, unless its `Guard:` names a remote command._
 11. _**A `ui` task.** For a check of a task with `Verification: ui` in TASKS, and with a browser step: add `console-errors` as the last browser step, before an `[operator]` step. An error there fails each row of the check that ran._
-12. _**Negative control, for each `assert` row.** The control proves that the assertion fails when the behavior is broken. Break only the behavior of that row, with the smallest change. One control can serve more than one row of a check, if it breaks each of them: name it in each row._
-    - _**Worktree control, the first choice:** break the behavior in a temporary copy of the commit under test. `git worktree add --detach <temporary folder outside the repository> <commit>`, make the change there, start the app from that folder on another port, and run the steps of the row against it: `--base <url>` for the `exec` wrapper, and a second daemon with `--port` and `--base` for browser steps. Then stop that app, reset the data that the control changed, and remove the copy with `git worktree remove --force <folder>`. Never commit the change._
-    - _**Input control, when a worktree control is not practical:** an input or a state for which the assertion must fail. A new worktree has no installed dependencies and no untracked config. The worktree control is not practical when the app cannot run two times, or when neither Verification Access nor the project shows how to prepare a second checkout and how to set its port. Example: for "an email in use returns 409", send an email that is not in use: the status is not `409`. Remove the data that the control made. Write why the worktree control was not practical._
-13. _**Run the control at the first `PASS` of the row.** Record the baseline pass and the control failure in the evidence. A control that does not fail rejects the binding. A control that fails for another reason, such as an app that does not start, is not valid: the row is `UNKNOWN`, environment._
-14. _**Judged rows** (`judge`, `judge-visual`) have no negative control: write `none: judged`. Their steps collect the evidence, and the pass rule is the assertion. A `judge` row reads its text with `get-text`. A `judge-visual` row sets the viewport that its criterion names, in the pass rule or in the observable result, then takes the screenshot into `"$QA_EVIDENCE/screens/<check>-<criterion>.png"`._
-15. _**Operator rows.** The steps contain the `[operator]` step, word for word. If the control needs the operator step, write `none: operator`._
-16. _**Audit field.** Write `pending`. Only the audit agent replaces it, with `PASS, YYYY-MM-DD` or `REJECTED, YYYY-MM-DD — <reason>`._
-17. _**Do not change a binding after its audit.** If it no longer resolves, only the verifier can write it again, one time. Add `> **Rebound:** [commit] — [reason]` below the `Bound at` line, and set `Audit:` to `pending` again._
+12. _**Judged rows** (`judge`, `judge-visual`). Their steps collect the evidence, and the pass rule is the assertion. A `judge` row reads its text with `get-text`. A `judge-visual` row sets the viewport that its criterion names, in the pass rule or in the observable result, then takes the screenshot into `"$QA_EVIDENCE/screens/<check>-<criterion>.png"`._
+13. _**Operator rows.** The steps contain the `[operator]` step, word for word._
+14. _**Do not change a binding after its first run.** If it no longer resolves, only the verifier can write it again, one time. Add `> **Rebound:** [commit] — [reason]` below the `Bound at` line._

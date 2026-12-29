@@ -18,9 +18,10 @@
 #             final verdict, it starts a new run.
 #   next      Print the next station, its input and the counters.
 #   record    start: start the attempt that "next" gives, and set the task status.
-#             end: read the results of the attempt, set the task status, write
-#             "complete" or "stopped" in the results section, decide the next
-#             station, and commit the record files. For station C, give the review
+#             end: at station A, set the task to "done" when its work is
+#             committed. At the stations B and operator, read the results of the
+#             attempt, and write "complete" or "stopped" in the results section.
+#             Then decide the next station, and commit the record files. For station C, give the review
 #             report, and the IDs of the open Critical, High and Medium findings
 #             (--open "F1 F3", or --open none). --unusable: a required review
 #             check gave no usable report after one retry. At the station
@@ -65,7 +66,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 self="$here/$(basename "$0")"
 MARK='# build-feature'
-REPAIR_LIMIT=2
 GATE_LIMIT=2
 REVIEW_FIX_LIMIT=2
 
@@ -252,32 +252,6 @@ mark_section() { # $1 = attempt ID, $2 = complete or stopped
   cat "$tmpd/results.new" > "$results"
 }
 
-# Bindings: one line for each check: ID, the first word of its Audit field, and
-# the whole line that has the field.
-audits() {
-  [ -f "$bindings" ] || return 0
-  awk '
-    /^## C[0-9]+\.[0-9]+[ \t]*$/ { c = $2; next }
-    /^## / { c = "" }
-    c != "" && /\*\*Audit:\*\*/ {
-      a = $0; sub(/.*\*\*Audit:\*\*[ \t]*/, "", a); sub(/[ ,].*/, "", a)
-      printf "%s\t%s\t%s\n", c, a, $0; c = ""
-    }
-  ' "$bindings"
-}
-
-# Count each REJECTED binding one time. A rebind removes the text, so the count is
-# in the state record. audit_seen keeps the last counted line of each check (it has
-# "Bound at" and the Audit field): the same line is not a new rejection.
-count_rejections() {
-  local c a text
-  audits | awk -F'\t' '$2 ~ /^REJECTED/' > "$tmpd/rejected"
-  while IFS=$'\t' read -r c a text; do
-    jset 'if .audit_seen[$c] == $t then . else .audit_seen[$c] = $t | .audit_rejected[$c] = ((.audit_rejected[$c] // 0) + 1) end' \
-      --arg c "$c" --arg t "$text"
-  done < "$tmpd/rejected"
-}
-
 row_task() { printf '%s' "$1" | sed -E 's/^C([0-9]+)\..*/T\1/'; }
 
 # ---------------------------------------------------------------- git
@@ -391,7 +365,7 @@ end_verdict() { # the review has nothing to fix
 
 # Select the next task of station A from the queue.
 schedule_a() {
-  local q t deps d ok pick="" rows rounds
+  local q t deps d ok pick="" rows
   q=$(jget '.queue | join(" ")')
   if [ -z "$q" ]; then
     set_next B "" "" ""
@@ -408,16 +382,6 @@ schedule_a() {
   if [ -z "$pick" ]; then pick=${q%% *}; fi
   rows=$(jq -r --arg t "$pick" '.failed[$t] // [] | join("; ")' "$state")
   if [ -n "$rows" ]; then
-    rounds=$(jq -r --arg t "$pick" '.counters.repair_rounds[$t] // 0' "$state")
-    # A repair after a failed row in station A counts. A repair that the gate sends does not.
-    if [ "$(jq -r --arg t "$pick" '.count[$t] // false' "$state")" = true ]; then
-      if [ "$rounds" -ge "$REPAIR_LIMIT" ]; then
-        set_status "$pick" blocked "$REPAIR_LIMIT repair rounds did not correct: $rows"
-        set_verdict FAIL "$pick is blocked: $REPAIR_LIMIT repair rounds did not correct $rows"
-        return 0
-      fi
-      jset '.counters.repair_rounds[$t] = ((.counters.repair_rounds[$t] // 0) + 1) | del(.count[$t])' --arg t "$pick"
-    fi
     set_next A repair "$pick" ""
   else
     set_next A task "$pick" ""
@@ -466,25 +430,9 @@ close_attempt() { # $1 = complete or stopped
 }
 
 counters_line() {
-  jq -r --arg rl "$REPAIR_LIMIT" --arg gl "$GATE_LIMIT" --arg fl "$REVIEW_FIX_LIMIT" '
-    "repair rounds " + ((.counters.repair_rounds | to_entries | map(.key + "=" + (.value | tostring)) | join(" ")) | if . == "" then "none" else . end)
-    + " (limit " + $rl + ") · gate failures " + (.counters.gate_failures | tostring) + " (limit " + $gl + ")"
+  jq -r --arg gl "$GATE_LIMIT" --arg fl "$REVIEW_FIX_LIMIT" '
+    "gate failures " + (.counters.gate_failures | tostring) + " (limit " + $gl + ")"
     + " · review fix rounds " + (.counters.review_fix_rounds | tostring) + " (limit " + $fl + ")"' "$state"
-}
-
-# The tasks whose checks station A must run: the task of the attempt, and each
-# done task that owns or also touches a file that changed since the attempt started.
-checks_to_run() {
-  local t start
-  t=$(jget '.attempt.tasks | join(" ")')
-  start=$(jget '.attempt.start_commit')
-  {
-    printf '%s\n' $t
-    git diff --name-only "$start" HEAD -- . "${excl[@]}" > "$tmpd/changed"
-    task_paths | while IFS=$'\t' read -r id p; do
-      if grep -qxF "$p" "$tmpd/changed" && [ "$(task_status "$id")" = done ]; then printf '%s\n' "$id"; fi
-    done
-  } | awk 'NF && !seen[$0]++' | tr '\n' ' ' | sed 's/ $//'
 }
 
 print_next() {
@@ -529,14 +477,12 @@ print_next() {
       fi
       if [ "$kind" = suite ]; then
         echo "repair: the build or the full suite failed at the gate, and no row is FAIL. Give the implementer the output, and the diff since $(jget '.gate.commit // .run.approval_commit' | cut -c 1-7)"
-      elif [ -n "$started" ]; then
-        echo "checks to run: $(checks_to_run)"
       fi
       if [ "$(jget '.gate.suite_failed // false')" = true ]; then
         echo "suite: the full suite also failed at the last gate. Give its output to each repair"
       fi
       ;;
-    B) echo "gate: the build, the full suite, and each binding, on HEAD" ;;
+    B) echo "gate: the build, the full suite, and each check, on HEAD. A check with no binding is bound first" ;;
     C)
       if [ "$(jget '.review.commit // ""')" = "" ]; then
         echo "review: the first review. The change set is the branch against $(jget .run.base_ref) ($(jget .run.base_commit | cut -c 1-7))"
@@ -561,7 +507,6 @@ print_next() {
       echo "data: gate runs $(jget '.gate.runs // 0') · attempts $(jget .attempt_seq)"
       echo "data: open operator rows: $(open_operator_rows | tr '\n' ';' | sed 's/;$//; s/;/; /g')"
       echo "data: bindings with a Rebound line: $( { grep -c '^> \*\*Rebound:\*\*' "$bindings" 2> /dev/null || true; } | head -n 1)"
-      echo "data: bindings that an audit rejected: $(jq -r '(.audit_rejected // {}) | if length == 0 then "0" else "\([.[]] | add) (\(keys | join(" ")))" end' "$state")"
       echo "data: changed tests and fixtures: $(changed_tests | tr '\n' ' ')"
       echo "data: review reports: $(jget '.review.reports // [] | join(" ") | if . == "" then "none" else . end')"
       echo "note: write the report file with a '**Verdict:** $(jget .verdict)' line, then run: record $arch end"
@@ -606,9 +551,8 @@ new_run() { # $1 = approval commit, $2 = plan hash, $3 = base ref, $4 = base com
     | .attempt_seq = ($aseq | tonumber)
     | .attempt = null
     | .queue = ($queue | split(" ") | map(select(length > 0)))
-    | .failed = {} | .count = {} | .task_base = (.task_base // {})
-    | .audit_rejected = {} | .audit_seen = (.audit_seen // {})
-    | .counters = {repair_rounds: {}, gate_failures: 0, review_fix_rounds: 0, env_retries: 0}
+    | .failed = {} | .task_base = (.task_base // {})
+    | .counters = {gate_failures: 0, review_fix_rounds: 0, env_retries: 0}
     | .gate = {commit: (.gate.commit // null), runs: 0, suite_failed: false}
     | .review = (.review // {commit: null, report: null, open: [], unusable: false})
     | .done_at = ((.done_at // {}) | with_entries(select(.key as $k | ($queue | split(" ") | index($k)) | not)))
@@ -776,11 +720,11 @@ cmd_check() {
   if [ "$(jget '.verdict // ""')" = "" ]; then
     for t in $(task_info | awk -F'\t' '$2 == "done" { print $1 }'); do
       if [ "$(jq -r --arg t "$t" '.done_at[$t] // ""' "$state")" = "" ]; then
-        echo "chain: check: $t has the status 'done', but no result of this record proves it. Only 'chain.sh record' sets 'done'" >&2
+        echo "chain: check: $t has the status 'done', but this record has no end of its attempt. Only 'chain.sh record' sets 'done'" >&2
         bad=1
       fi
     done
-    if [ "$(jget '.done_at | length')" -gt 0 ] && [ ! -f "$results" ]; then
+    if [ "$(jget '.gate.runs // 0')" -gt 0 ] && [ ! -f "$results" ]; then
       echo "chain: check: the results file is missing: $results" >&2
       bad=1
     fi
@@ -798,7 +742,6 @@ cmd_check() {
 
 cmd_record_start() {
   local st kind t id start prev_station prev_tasks
-  count_rejections
   refresh
   [ "$(jget '.verdict // ""')" = "" ] || fail "the run has the verdict $(jget .verdict). Write the report, then run: record $arch end"
   prev_station=""
@@ -856,9 +799,8 @@ load_section() { # $1 = attempt ID, $2 = station
 
 # Check the rows of the section. $1 = the tasks whose rows must be present, or "all".
 check_rows() {
-  local need=$1 row st op c a bad
+  local need=$1 row st op bad
   qa_rows > "$tmpd/qarows"
-  audits > "$tmpd/audits"
   while IFS=$'\t' read -r row st; do
     case "$st" in
       PASS | FAIL | "UNKNOWN, environment" | "UNKNOWN, plan") ;;
@@ -868,14 +810,6 @@ check_rows() {
         ;;
       pending) fail "the row '$row' is 'pending'. Start its judge, then run this command again" ;;
       *) fail "the row '$row' has the status '$st'. Use PASS, FAIL, 'UNKNOWN, environment', 'UNKNOWN, plan' or PENDING-OPERATOR" ;;
-    esac
-    case "$row" in build | suite) continue ;; esac
-    case "$st" in
-      PASS | FAIL | PENDING-OPERATOR)
-        c=${row%% /*}
-        a=$(awk -F'\t' -v c="$c" '$1 == c { print $2 }' "$tmpd/audits" | tail -n 1)
-        [ "$a" = PASS ] || fail "the binding of $c has 'Audit: ${a:-none}'. Its rows do not count. Start the audit agent. After a rejection, bind again with a new attempt: record $arch start"
-        ;;
     esac
   done < "$tmpd/rows"
   [ -n "$need" ] || return 0
@@ -914,16 +848,16 @@ unknown_rows() { # $1 = attempt ID
 }
 
 # Record the failed rows of each task, and print the task numbers.
-failed_tasks() { # $1 = true if a repair of these rows counts as a repair round
+failed_tasks() {
   local row t
   awk -F'\t' '$1 != "build" && $1 != "suite" { print $1 }' "$tmpd/rows" |
     while IFS= read -r row; do
-      jset 'del(.failed[$t]) | del(.count[$t])' --arg t "$(row_task "$row")"
+      jset 'del(.failed[$t])' --arg t "$(row_task "$row")"
     done
   awk -F'\t' '$2 == "FAIL" && $1 != "build" && $1 != "suite" { print $1 }' "$tmpd/rows" |
     while IFS= read -r row; do
       t=$(row_task "$row")
-      jset '.failed[$t] = ((.failed[$t] // []) + [$r]) | .count[$t] = $c' --arg t "$t" --arg r "$row" --argjson c "$1"
+      jset '.failed[$t] = ((.failed[$t] // []) + [$r])' --arg t "$t" --arg r "$row"
       set_status "$t" "in progress"
       printf '%s\n' "$t"
     done | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//'
@@ -939,8 +873,7 @@ gate_failure() { # $1 = reason. Return 0 if the limit is reached.
 }
 
 end_a() {
-  local id kind t ft x q
-  id=$(jget .attempt.id)
+  local kind t
   kind=$(jget .attempt.kind)
   t=$(jget '.attempt.tasks | join(" ")')
   if [ "$kind" = suite ]; then
@@ -954,30 +887,11 @@ end_a() {
     set_verdict FAIL "the implementer set $t to 'blocked'. The Blocked line in TASKS has the reason"
     return 0
   fi
-  load_section "$id" A
-  check_rows "$(checks_to_run)"
-  if unknown_rows "$id"; then return 0; fi
-  jset '.counters.env_retries = 0'
-  ft=$(failed_tasks true)
+  [ -z "$(dirty_code)" ] || fail "uncommitted files: $(dirty_code | tr '\n' ' '). Commit the work of $t first"
   close_attempt complete
-  case " $ft " in
-    *" $t "*) ;;
-    *)
-      set_status "$t" done
-      jset '.done_at[$t] = $c | .task_base[$t] = $c | .protected_at = (((.protected_at // []) + [$c]) | unique) | .queue -= [$t]' \
-        --arg t "$t" --arg c "$(git rev-parse HEAD)"
-      ;;
-  esac
-  if [ -n "$ft" ]; then
-    # The failed tasks go first: the task of this attempt, then the others.
-    q=""
-    case " $ft " in *" $t "*) q="$t" ;; esac
-    for x in $ft; do
-      [ "$x" = "$t" ] || q="$q $x"
-      jset 'del(.done_at[$t])' --arg t "$x"
-    done
-    jset '.queue = (($f | split(" ") | map(select(length > 0))) + (.queue - ($f | split(" "))))' --arg f "$q"
-  fi
+  set_status "$t" done
+  jset 'del(.failed[$t]) | .done_at[$t] = $c | .protected_at = (((.protected_at // []) + [$c]) | unique) | .queue -= [$t]' \
+    --arg t "$t" --arg c "$(git rev-parse HEAD)"
   schedule_a
 }
 
@@ -994,7 +908,7 @@ end_b() {
     if unknown_rows "$id"; then return 0; fi
     close_attempt complete
     if gate_failure "the build failed"; then return 0; fi
-    jset '.failed = {} | .count = {} | .queue = []'
+    jset '.failed = {} | .queue = []'
     set_next A suite "" "the build failed"
     return 0
   fi
@@ -1002,12 +916,12 @@ end_b() {
   check_rows all
   if unknown_rows "$id"; then return 0; fi
   jset '.counters.env_retries = 0'
-  ft=$(failed_tasks false)
+  ft=$(failed_tasks)
   close_attempt complete
   if [ -n "$ft" ]; then
     if gate_failure "FAIL rows of $ft"; then return 0; fi
     for x in $ft; do
-      jset '.counters.repair_rounds[$t] = 0 | del(.done_at[$t])' --arg t "$x"
+      jset 'del(.done_at[$t])' --arg t "$x"
     done
     jset '.queue = ($f | split(" ")) | .gate.suite_failed = $s' --arg f "$ft" --argjson s "$([ "$suite" = FAIL ] && echo true || echo false)"
     schedule_a
@@ -1015,11 +929,12 @@ end_b() {
   fi
   if [ "$suite" = FAIL ]; then
     if gate_failure "the full suite failed, and no row is FAIL"; then return 0; fi
-    jset '.failed = {} | .count = {} | .queue = []'
+    jset '.failed = {} | .queue = []'
     set_next A suite "" "the full suite failed, and no row is FAIL"
     return 0
   fi
-  jset '.counters.gate_failures = 0 | .gate.commit = $c' --arg c "$(git rev-parse HEAD)"
+  # Each task passed at this commit: a later repair gets the diff since this commit.
+  jset '.counters.gate_failures = 0 | .gate.commit = $c | .task_base = ((.task_base // {}) | with_entries(.value = $c))' --arg c "$(git rev-parse HEAD)"
   if code_equal "$(jget '.review.commit // ""')" && [ "$(jget '.review.open | length')" = 0 ] && [ "$(jget .review.unusable)" != true ]; then
     end_verdict
   else
@@ -1122,7 +1037,6 @@ cmd_record() {
   case "$action" in
     start) cmd_record_start ;;
     end)
-      count_rejections # before each refusal, so that a refused end also counts
       refresh
       if [ "$(jget '.verdict // ""')" != "" ]; then
         end_report

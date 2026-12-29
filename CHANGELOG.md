@@ -21,16 +21,16 @@
 ### Features
 
 - **`/build-feature` (`#57`)** — runs an approved plan with no developer at the screen, in
-  Claude Code only. It implements each task, runs its task checks, runs the gate on the
-  full list, reviews, fixes the blocking findings, and writes one report with the verdict
+  Claude Code only. It implements each task, runs the gate with each task check, reviews,
+  fixes the blocking findings, and writes one report with the verdict
   `PASS`, `FAIL` or `INCOMPLETE`. `chain.sh` keeps the state record and decides each next
   station. A run uses one repository. It never pushes and never opens a pull request.
 - **`/generate-task-checks` and `/challenge-plan` (`#57`)** — Phases 4 and 5. The first
   writes how an independent agent proves each task. The second follows each requirement
   to its checks, and records the developer's approval and the plan hash.
-- **Bindings in `run-task-checks` (`#57`)** — the first verifier of a task binds each
-  approved check one time to exact commands. A fresh agent audits the binding, and each
-  later run replays it on a commit.
+- **Bindings in `run-task-checks` (`#57`)** — the first verifier of a check binds it one
+  time to exact commands, and each later run replays it on a commit. A fresh agent reports
+  the weak bindings. Its audit is advisory.
 - **`implement` has an `unattended` setting (`#57`)** — for the implementer agents of
   `/build-feature`: a candidate commit, a recorded decision in place of a question, and
   `blocked` in place of "stop and discuss". The collaborative setting and `auto` do not
@@ -55,10 +55,14 @@
 - `archive-issue` archives each timestamped review report and the report of an unattended
   run (`#57`).
 - Corrections from the first real run of `/build-feature` (`#57`): the controller ends its
-  turn while a subagent works, and the Stop hook permits that stop. The report data counts
-  each binding that an audit rejected. The controller keeps its run notes in a file. The
-  preflight checks the browser setup. The record of the settings change is in the git
+  turn while a subagent works, and the Stop hook permits that stop. The controller keeps
+  its run notes in a file. The preflight checks the browser setup. The record of the settings change is in the git
   directory, not in the working tree.
+- Corrections from the time measurement of the two real runs (`#57`): the task checks
+  took about 75% of each run, and they found no product defect in 11 tasks. Station A now
+  ends after the implementer's commit. The gate binds and runs each task check. The audit
+  of a binding is advisory, and the negative controls and the limit of 2 repair rounds
+  for each task are removed.
 
 ## v7.0.0 — 2026-12-04
 

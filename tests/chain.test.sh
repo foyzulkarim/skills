@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Tests for build-feature/chain.sh, from ARCH-57 sections 5 to 7 and step 4.
-# The test plays the agents. An implementer is a git commit of a code file. A
-# verifier appends a results section and a binding. The base repository has one
-# approved plan: three tasks, T3 also touches the file of T1, and T2 has one
-# operator row. Each test copies a snapshot of that repository into a disposable
+# The test plays the agents. An implementer is a git commit of a code file, and
+# that commit is all that station A needs. At the gate and at the station
+# operator, a verifier appends a results section. At the gate it also binds each
+# check that has no binding. The base repository has one approved plan: three
+# tasks, T3 also touches the file of T1, and T2 has one operator row. Each test
+# copies a snapshot of that repository into a disposable
 # folder, runs in its own subshell, and checks the exit code, the output and the
 # state record. A failed test does not stop the other tests. The tests run in
 # groups of JOBS processes. The output keeps the order of the file.
@@ -94,8 +96,9 @@ refuses() { # $1 = a part of the message, then the arguments
   [ "$rc" = 1 ] || fail "'$*' exits $rc, not 1. Output: $out"
   has "$msg"
 }
-has() { printf '%s\n' "$out" | grep -qF -- "$1" || fail "no '$1' in the output: $out"; }
-line() { printf '%s\n' "$out" | grep -qxF -- "$1" || fail "no line '$1' in the output: $out"; }
+# No pipe into grep -q: grep can exit first, and pipefail then reports SIGPIPE.
+has() { grep -qF -- "$1" <<< "$out" || fail "no '$1' in the output: $out"; }
+line() { grep -qxF -- "$1" <<< "$out" || fail "no line '$1' in the output: $out"; }
 q() { jq -r "$1" "$STATE"; }
 is() { # $1 = jq filter on the state record, $2 = expected value
   local v
@@ -120,17 +123,17 @@ code() { # $1 = file, $2 = text. One implementer commit.
   git commit -q -m "feat(9): $2"
 }
 
-bind() { # $@ = check IDs
+bind() { # $@ = check IDs. A verifier binds each check one time.
   local c
   [ -f "$BIND" ] || echo '# Bindings' > "$BIND"
   for c in "$@"; do
     if grep -qx "## $c" "$BIND"; then continue; fi
-    printf '\n## %s\n\n> **Bound at:** %s · **Audit:** PASS, 2026-12-23\n\n| Row | Steps | Assertion | Negative control |\n| --- | --- | --- | --- |\n' \
+    printf '\n## %s\n\n> **Bound at:** %s\n\n| Row | Steps | Assertion |\n| --- | --- | --- |\n' \
       "$c" "$(git rev-parse --short HEAD)" >> "$BIND"
   done
 }
 
-section() { # $1 = station, then "row=STATUS" ...
+section() { # $1 = station B or operator, then "row=STATUS" ...
   local station=$1 id r
   shift
   id=$(q .attempt.id)
@@ -166,26 +169,21 @@ end() { ok record "$ARCH" end; }
 task1() {
   start
   code "$SRC1" 'reject a duplicate'
-  bind C1.1
-  section A "$R11=PASS" "$R12=PASS"
   end
 }
 task2() {
   start
   code "$SRC2" 'show the error'
-  bind C2.1 C2.2
-  section A "$R21=PASS" "$(op_row)"
   end
 }
 task3() {
   start
   code "$SRC3" 'write the audit line'
-  bind C3.1
-  section A "$R31=PASS" "$R32=PASS"
   end
 }
 gate() {
   start
+  bind C1.1 C2.1 C2.2 C3.1
   gate_section
   end
 }
@@ -658,43 +656,6 @@ a_suite_only() {
 }
 t 'A: a failed suite with no FAIL row gives a repair with no task number' a_suite_only
 
-a_ping_pong() {
-  use appr
-  task1
-  task2
-  # T3 changes the file of T1. A check of T1 fails.
-  start
-  code "$SRC1" 'call the audit'
-  code "$SRC3" 'audit'
-  bind C3.1
-  section A "$R31=PASS" "$R32=PASS" "$R11=FAIL" "$R12=PASS"
-  end
-  line 'tasks: T1'
-  is .counters.repair_rounds.T1 1
-  for round in 1 2; do
-    start # repair of T1 fails a check of T3
-    code "$SRC1" "repair T1 round $round"
-    section A "$R11=PASS" "$R12=PASS" "$R31=FAIL" "$R32=PASS"
-    end
-    line 'tasks: T3'
-    is .counters.repair_rounds.T3 "$round"
-    is .counters.repair_rounds.T1 "$round"
-    start # repair of T3 fails a check of T1
-    code "$SRC1" "repair T3 round $round"
-    section A "$R31=PASS" "$R32=PASS" "$R11=FAIL" "$R12=PASS"
-    end
-    is .counters.repair_rounds.T3 "$round"
-    if [ "$round" = 1 ]; then
-      line 'tasks: T1'
-      is .counters.repair_rounds.T1 2
-    fi
-  done
-  line 'station: report'
-  line 'verdict: FAIL'
-  status_is T1 blocked
-}
-t 'A: repairs that break each other keep their counters, and the third repair gives FAIL' a_ping_pong
-
 operator_run() { # from gated: end with INCOMPLETE, start again, pass the operator step
   review none
   close_run
@@ -740,7 +701,6 @@ a_second_start() {
   is .counters.gate_failures 0
   is .counters.review_fix_rounds 0
   is .counters.env_retries 0
-  is '.counters.repair_rounds | length' 0
   is .verdict null
   cmp -s "$BIND" "$PWD.bindings.before" || fail "the bindings changed"
 }
@@ -763,12 +723,10 @@ add_test_in_t1() {
   start
   code "$SRC1" 'reject a duplicate'
   code tests/dup.test.ts 'the test of T1'
-  bind C1.1
-  section A "$R11=PASS" "$R12=PASS"
   end
 }
 report_lists() { # $1 = path
-  printf '%s\n' "$out" | grep '^data: changed tests and fixtures:' | grep -qF "$1" ||
+  grep '^data: changed tests and fixtures:' <<< "$out" | grep -qF "$1" ||
     fail "the report data does not list $1: $out"
 }
 
@@ -780,8 +738,6 @@ a_changed_test() {
   code "$SRC3" 'audit'
   code tests/dup.test.ts 'a weaker test'
   code tests/old.test.ts 'a weaker old test'
-  bind C3.1
-  section A "$R31=PASS" "$R32=PASS"
   end
   gate
   review none
@@ -799,15 +755,12 @@ a_changed_test_after_gate() {
   start
   code "$SRC1" 'repair T1'
   code tests/dup.test.ts 'a weaker test'
-  section A "$R11=PASS" "$R12=PASS"
   end
   start
   code "$SRC2" 'repair T2'
-  section A "$R21=PASS" "$(op_row)"
   end
   start
   code "$SRC3" 'repair T3'
-  section A "$R31=PASS" "$R32=PASS"
   end
   gate
   review none
@@ -823,7 +776,7 @@ b_approval() {
   line 'station: A'
   line 'tasks: T1'
   is '.queue | join(" ")' 'T1 T2 T3'
-  line 'counters: repair rounds none (limit 2) · gate failures 0 (limit 2) · review fix rounds 0 (limit 2)'
+  line 'counters: gate failures 0 (limit 2) · review fix rounds 0 (limit 2)'
   [ "$(git log -1 --format=%s HEAD~1)" = 'chore(9): approve plan' ] || fail "no approval commit: $(git log --format=%s)"
   [ -z "$(git status --porcelain)" ] || fail "uncommitted files after approve: $(git status --porcelain)"
   is .run.base_ref main
@@ -837,45 +790,74 @@ b_next_task() {
   line 'kind: task'
   line 'tasks: T2'
   status_is T1 done
+  is .done_at.T1 "$(git rev-parse HEAD~1)"
+  is '.queue | join(" ")' 'T2 T3'
+  [ ! -f "$RES" ] || fail "station A made a results file"
   [ -z "$(git status --porcelain)" ] || fail "the record files are not committed: $(git status --porcelain)"
 }
-t 'B: a task with each row PASS is done, and the next task starts' b_next_task
+t 'B: station A with a commit and no results section sets the task done, and the next task starts' b_next_task
 
-b_repair() {
+b_last_task() {
+  use appr
+  task1
+  task2
+  task3
+  line 'station: B'
+  is '.done_at.T3 | length' 40
+  is '.queue | length' 0
+  [ ! -f "$RES" ] || fail "station A made a results file"
+}
+t 'B: the last task with a commit and no results section gives station B' b_last_task
+
+b_a_dirty() {
   use appr
   start
+  code "$SRC1" 'code'
+  echo '// not committed' >> "$SRC1"
+  refuses "uncommitted files: $SRC1 . Commit the work of T1 first" record "$ARCH" end
   status_is T1 'in progress'
-  code "$SRC1" 'wrong'
-  bind C1.1
-  section A "$R11=FAIL" "$R12=PASS"
+  is '.done_at.T1 // "none"' none
+  git commit -q -m 'feat(9): the rest' -- "$SRC1"
   end
+  status_is T1 done
+}
+t 'B: record end of station A refuses uncommitted code' b_a_dirty
+
+b_no_checks_line() {
+  use appr
+  task1
+  task2
+  start
+  code "$SRC1" 'call the audit' # T3 also touches the file of T1
+  code "$SRC3" 'audit'
+  ok next "$ARCH"
+  line 'station: A'
+  if grep -q '^checks to run:' <<< "$out"; then fail "next of station A has checks to run: $out"; fi
+  end
+  line 'station: B'
+  status_is T1 done
+}
+t 'B: next of a started station A attempt has no checks to run' b_no_checks_line
+
+b_repair() {
+  use built
+  r11=FAIL gate
   line 'station: A'
   line 'kind: repair'
   line 'tasks: T1'
   line "failed rows: $R11"
-  is .counters.repair_rounds.T1 1
   status_is T1 'in progress'
-}
-t 'B: a FAIL row gives a repair of its task, and one repair round' b_repair
-
-fail_t1() {
+  is '.done_at.T1 // "none"' none
   start
-  code "$SRC1" "wrong $(q .attempt.id)"
-  bind C1.1
-  section A "$R11=FAIL" "$R12=PASS"
+  code "$SRC1" 'repair'
   end
+  line 'station: B'
+  status_is T1 done
+  is '.done_at.T1 | length' 40
+  is '.failed.T1 // "none"' none
+  is .counters.gate_failures 1
 }
-b_two_repairs() {
-  use appr
-  fail_t1
-  fail_t1
-  line 'station: A'
-  fail_t1
-  line 'station: report'
-  line 'verdict: FAIL'
-  status_is T1 blocked
-}
-t 'B: a FAIL row after 2 repair rounds blocks the task, with the verdict FAIL' b_two_repairs
+t 'B: a FAIL row at the gate gives a repair, and the repair commit sets the task done, then B' b_repair
 
 b_blocked() {
   use appr
@@ -897,23 +879,6 @@ b_all_done() {
 }
 t 'B: when each task is done, the next station is B' b_all_done
 
-env_a() {
-  start
-  section A "$R11=UNKNOWN, environment" "$R12=UNKNOWN, environment"
-  end
-}
-b_env_a() {
-  use appr
-  code "$SRC1" 'code'
-  env_a
-  line 'station: A'
-  line 'tasks: T1'
-  env_a
-  line 'station: report'
-  line 'verdict: INCOMPLETE'
-}
-t 'B: an environment UNKNOWN in station A gets one more try, then INCOMPLETE' b_env_a
-
 b_env_b() {
   use built
   r11='UNKNOWN, environment' gate
@@ -923,18 +888,6 @@ b_env_b() {
   line 'verdict: INCOMPLETE'
 }
 t 'B: an environment UNKNOWN at the gate gets one more try, then INCOMPLETE' b_env_b
-
-b_plan_a() {
-  use appr
-  start
-  code "$SRC1" 'code'
-  section A "$R11=UNKNOWN, plan" "$R12=PASS"
-  bind C1.1
-  end
-  line 'station: report'
-  line 'verdict: INCOMPLETE'
-}
-t 'B: a plan UNKNOWN in station A gives the verdict INCOMPLETE' b_plan_a
 
 b_plan_b() {
   use built
@@ -992,33 +945,44 @@ b_build_fails() {
   line 'kind: suite'
   line 'tasks: none'
   is .counters.gate_failures 1
-  is '.counters.repair_rounds | length' 0
   suite_repair
   line 'station: B'
-  is '.counters.repair_rounds | length' 0
 }
 t 'B: a failed build gives a repair with no task number, then B' b_build_fails
 
 b_gate_row_fails() {
-  use appr
-  fail_t1
-  start
-  code "$SRC1" 'repair'
-  section A "$R11=PASS" "$R12=PASS"
-  end
-  task2
-  task3
-  is .counters.repair_rounds.T1 1
+  use built
   r11=FAIL r31=FAIL gate
   line 'station: A'
   line 'kind: repair'
   line 'tasks: T1'
   is .counters.gate_failures 1
-  is .counters.repair_rounds.T1 0
-  is .counters.repair_rounds.T3 0
   is '.queue | join(" ")' 'T1 T3'
+  status_is T2 done
+  status_is T3 'in progress'
 }
-t 'B: a FAIL row at the gate sends its tasks to A, with repair rounds 0' b_gate_row_fails
+t 'B: a FAIL row at the gate sends each failed task to A' b_gate_row_fails
+
+b_gate_no_audit() {
+  use built
+  start
+  bind C1.1 C2.1 C2.2 C3.1
+  if grep -q 'Audit' "$BIND"; then fail "the fixture has an Audit field"; fi
+  gate_section
+  end
+  line 'station: C'
+}
+t 'B: the gate accepts the rows of a binding with no Audit field' b_gate_no_audit
+
+b_gate_no_bindings() {
+  use built
+  start
+  gate_section
+  [ ! -f "$BIND" ] || fail "the fixture has a bindings file"
+  end
+  line 'station: C'
+}
+t 'B: the gate accepts rows when the bindings file does not exist' b_gate_no_bindings
 
 b_gate_pass() {
   use built
@@ -1098,13 +1062,13 @@ b_a_first() {
 t 'B: a second start gives A before operator when a task is not done' b_a_first
 
 b_resume_same_run() {
-  use appr
-  fail_t1
+  use built
+  r11=FAIL gate
   ok approve "$ARCH"
   has 'resume: the run r1'
   line 'tasks: T1'
   is .run.id r1
-  is .counters.repair_rounds.T1 1
+  is .counters.gate_failures 1
 }
 t 'B: a second start with no final verdict resumes the run with its counters' b_resume_same_run
 
@@ -1166,7 +1130,6 @@ b_report_none() {
   line 'verdict: PASS'
   line "data: review reports: $rf"
   line 'data: bindings with a Rebound line: 0'
-  line 'data: bindings that an audit rejected: 0'
 }
 t 'B: a report line with none and no unusable check gives the verdict PASS' b_report_none
 
@@ -1180,6 +1143,15 @@ b_report_unusable() {
 }
 t 'B: a check name in the report line of unusable checks gives INCOMPLETE' b_report_unusable
 
+b_no_old_lines() {
+  use gated_np
+  review none
+  line 'station: report'
+  line 'counters: gate failures 0 (limit 2) · review fix rounds 0 (limit 2)'
+  if grep -qE 'repair rounds|audit rejected' <<< "$out"; then fail "the report data has an old line: $out"; fi
+}
+t 'B: the counters have no repair rounds, and the report data has no line of rejected bindings' b_no_old_lines
+
 c_next_lines() {
   local base first
   use gated
@@ -1187,7 +1159,7 @@ c_next_lines() {
   ok next "$ARCH"
   line "diff: git diff $base...HEAD"
   line 'changed tests: none'
-  if printf '%s\n' "$out" | grep -q '^review report:'; then fail "the first review has a report: $out"; fi
+  if grep -q '^review report:' <<< "$out"; then fail "the first review has a report: $out"; fi
   review F1
   first=$(q .review.commit | cut -c 1-7)
   start
@@ -1225,58 +1197,6 @@ f_report_bad_word() {
   refuses 'must have finding IDs' record "$ARCH" end --report "$rf"
 }
 t 'F: a findings line with another word or no value makes record end refuse' f_report_bad_word
-
-reject() { # $1 = check ID. An audit rejects the binding that is bound at HEAD.
-  edit "$BIND" "/^## / { on = (\$2 == \"$1\") } on && /Audit:/ { print \"> **Bound at:** $(git rev-parse --short HEAD) · **Audit:** REJECTED, 2026-12-24 — reason\"; next } { print }"
-}
-
-b_rejected_once() {
-  use appr
-  start
-  code "$SRC1" 'code'
-  bind C1.1
-  reject C1.1
-  start
-  is '.audit_rejected["C1.1"]' 1
-  ok next "$ARCH"
-  start
-  is '.audit_rejected["C1.1"]' 1
-  reject C1.1 # a new binding, rejected again
-  start
-  is '.audit_rejected["C1.1"]' 2
-}
-t 'B: each rejected binding is counted one time, and a second rejection counts again' b_rejected_once
-
-b_rejected_refused_end() {
-  use appr
-  start
-  code "$SRC1" 'code'
-  bind C1.1
-  reject C1.1
-  section A "$R11=PASS" "$R12=PASS"
-  refuses 'Audit: REJECTED' record "$ARCH" end
-  is '.audit_rejected["C1.1"]' 1
-}
-t 'B: a record end that refuses also counts the rejection' b_rejected_refused_end
-
-b_rejected_report() {
-  use appr
-  start
-  bind C2.1 C1.1
-  reject C2.1
-  reject C1.1
-  start
-  reject C1.1
-  edit "$TASKS" '/^## Task/ { n = $3 } n == "T1:" && /Status:/ { print "> **Status:** blocked"; next } { print }'
-  end
-  line 'station: report'
-  line 'data: bindings that an audit rejected: 3 (C1.1 C2.1)'
-  close_run
-  ok approve "$ARCH"
-  start
-  is '.audit_rejected | tojson' '{}' # the text of the last run is not counted again
-}
-t 'B: the report data lists the rejected bindings, and a new run starts from zero' b_rejected_report
 
 # ---------------------------------------------------------------- C. push hook
 
@@ -1509,64 +1429,44 @@ t 'E: enforce on and off work in a linked worktree' e_side_worktree
 # ---------------------------------------------------------------- F. other rules
 
 f_pending() {
-  use appr
+  use built
   start
-  code "$SRC1" 'code'
-  bind C1.1
-  section A "$R11=pending" "$R12=PASS"
+  section B 'build=PASS' 'suite=PASS' "$R11=pending" "$R12=PASS"
   refuses "is 'pending'" record "$ARCH" end
 }
 t 'F: a pending row makes record end refuse' f_pending
 
-f_no_audit() {
-  use appr
-  start
-  code "$SRC1" 'code'
-  section A "$R11=PASS" "$R12=PASS"
-  refuses "Audit: none" record "$ARCH" end
-  bind C1.1
-  edit "$BIND" '{ sub(/Audit:\*\* PASS/, "Audit:** REJECTED"); print }'
-  refuses "Audit: REJECTED" record "$ARCH" end
-}
-t 'F: a binding with no Audit PASS makes record end refuse' f_no_audit
-
 f_other_commit() {
-  use appr
+  use built
   start
-  code "$SRC1" 'code'
-  bind C1.1
-  section A "$R11=PASS" "$R12=PASS"
+  gate_section
   code "$SRC1" 'code after the verifier'
   refuses 'HEAD has other code' record "$ARCH" end
 }
 t 'F: results for another commit make record end refuse' f_other_commit
 
 f_dirty() {
-  use appr
+  use built
   start
-  code "$SRC1" 'code'
-  bind C1.1
-  section A "$R11=PASS" "$R12=PASS"
+  gate_section
   echo 'new' > src/new-file.ts
   refuses 'uncommitted files' record "$ARCH" end
 }
-t 'F: uncommitted code makes record end refuse' f_dirty
+t 'F: uncommitted code makes record end of the gate refuse' f_dirty
 
 f_no_section() {
-  use appr
+  use built
   start
   refuses 'no section' record "$ARCH" end
-  section B "$R11=PASS"
-  refuses "has the station 'B'" record "$ARCH" end
+  section operator "$R11=PASS"
+  refuses "has the station 'operator'" record "$ARCH" end
 }
 t 'F: record end refuses with no results section for the attempt and station' f_no_section
 
 f_operator_mark() {
-  use appr
+  use built
   start
-  code "$SRC1" 'code'
-  bind C1.1
-  section A "$R11=PENDING-OPERATOR" "$R12=PASS"
+  section B 'build=PASS' 'suite=PASS' "$R11=PENDING-OPERATOR" "$R12=PASS"
   refuses 'no [operator] mark' record "$ARCH" end
 }
 t 'F: PENDING-OPERATOR on a row with no operator mark makes record end refuse' f_operator_mark
@@ -1581,20 +1481,6 @@ f_gate_rows() {
   refuses "no 'suite' row" record "$ARCH" end
 }
 t 'F: a gate section needs the build row and the suite row' f_gate_rows
-
-f_shared_file() {
-  use appr
-  task1
-  task2
-  start
-  code "$SRC1" 'call the audit'
-  bind C3.1
-  section A "$R31=PASS" "$R32=PASS"
-  ok next "$ARCH"
-  line 'checks to run: T3 T1'
-  refuses "no row for: $R11" record "$ARCH" end
-}
-t 'F: a change of a shared file makes the checks of the done owner run again' f_shared_file
 
 f_review_invalid() {
   use gated
@@ -1620,9 +1506,25 @@ t 'F: the end of a review needs a report in specs/reviews and the open findings'
 f_done_by_hand() {
   use appr
   edit "$TASKS" '/^## Task/ { n = $3 } n == "T2:" && /Status:/ { print "> **Status:** done"; next } { print }'
-  refuses "T2 has the status 'done'" check "$ARCH"
+  refuses "T2 has the status 'done', but this record has no end of its attempt" check "$ARCH"
 }
-t 'F: check fails for a done task that no result proves' f_done_by_hand
+t 'F: check fails for a done task with no end of its attempt' f_done_by_hand
+
+f_check_before_gate() {
+  use built
+  [ ! -f "$RES" ] || fail "the fixture has a results file"
+  ok check "$ARCH"
+  line 'check: ok'
+}
+t 'F: check passes for done tasks before the first gate with no results file' f_check_before_gate
+
+f_results_gone() {
+  use built
+  r11=FAIL gate
+  rm -f "$RES"
+  refuses 'the results file is missing' check "$ARCH"
+}
+t 'F: check fails when the results file is missing after a gate run' f_results_gone
 
 f_run_report() {
   use gated_np
@@ -1659,14 +1561,9 @@ f_no_approved_row() {
 }
 t 'F: approve refuses a QA file with no Approved row' f_no_approved_row
 
-amend() { # T1 is done, T2 ends the run with a plan UNKNOWN, then the plan of T2 changes
-  use appr
-  task1
-  start
-  code "$SRC2" 'error'
-  bind C2.1 C2.2
-  section A "$R21=UNKNOWN, plan" "$(op_row)"
-  end
+amend() { # the gate ends the run with a plan UNKNOWN in T2, then the plan of T2 changes
+  use built
+  r21='UNKNOWN, plan' gate
   close_run
   edit "$QA" '{ sub(/Open the registration page\.$/, "Open the page of the registration."); print }'
   set_hash
@@ -1696,25 +1593,34 @@ f_amend_results() {
 t 'F: a new approval after an amendment keeps each earlier results section, and the changed task has no valid result' f_amend_results
 
 f_repair_diff() {
+  local base
   use appr
   start
   base=$(git rev-parse --short=7 HEAD~1)
   code "$SRC1" 'reject a duplicate'
-  bind C1.1
-  section A "$R11=FAIL" "$R12=PASS"
   end
+  task2
+  task3
+  r11=FAIL gate
   line 'kind: repair'
   line "diff: git diff $base..HEAD"
+  git diff --name-only "$base" HEAD | grep -xF "$SRC1" > /dev/null || fail "the diff has no code of T1"
   is '.attempt.commit | length' 40
 }
-t 'F: a repair gets the diff since the start of the first attempt of its task, and the record has the candidate commit' f_repair_diff
+t 'F: a repair after a gate FAIL gets the diff since before the first attempt of its task, and the record has the candidate commit' f_repair_diff
+
+f_base_after_gate() {
+  use gated
+  is .task_base.T1 "$(q .gate.commit)"
+}
+t 'F: a gate pass moves the diff base of each task to the gate commit' f_base_after_gate
 
 f_other_records() {
   use appr
   mkdir -p specs/reviews
   echo '# Another feature' > specs/reviews/RUN-8-other-r1.md
   task1
-  git status --porcelain | grep -qF '?? specs/reviews/RUN-8-other-r1.md' || fail "a record commit took the file of another plan: $(git status --porcelain)"
+  grep -qF '?? specs/reviews/RUN-8-other-r1.md' <<< "$(git status --porcelain)" || fail "a record commit took the file of another plan: $(git status --porcelain)"
 }
 t 'F: a record commit has only the record files of its own plan' f_other_records
 
