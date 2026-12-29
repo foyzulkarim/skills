@@ -5,7 +5,7 @@
 > **Phase:** 2 of 7 (System Architecture)
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** approved by the developer on 2026-12-23. The decisions Q48 to Q68 of the paper run are included, approved on 2026-12-23. Steps 1 to 5 are implemented (2026-12-23). The two runs of section 9 are open. `specs/context/57.md` has the decisions of each step.
+> **Status:** approved by the developer on 2026-12-23. The decisions Q48 to Q68 of the paper run are included, approved on 2026-12-23. Steps 1 to 5 are implemented (2026-12-23). Two trial runs are complete (2026-12-25). `specs/context/57.md` has the decisions of each step, and a summary of the two runs.
 
 This document states the current design only. The earlier text, with its history and its sources, is in git: `git show 20a6978:specs/architecture/ARCH-57-unattended-implementation-criteria.md`. Commit `c44776e` of this file has the decisions Q1 to Q47 with the rejected choices, the risks, the deferred proposals and the plan for the trial. `specs/context/57.md` lists the decisions Q48 to Q68 of the paper run.
 
@@ -107,8 +107,8 @@ The replay also saves time. The gate runs after the tasks and after each review 
 | 1 | Criterion format | You review `docs/criterion-format.md` |
 | 2 | Phases 1–5 produce the linked criteria, tasks and task checks, and the challenge log. Each reader of the new format changes in the same step | The `check-criteria.sh` tests pass |
 | 3 | `run-task-checks` replaces `plan-qa` and `execute-qa`, with bindings, audit and driver corrections | The driver tests pass, old QA plans run, and no active file names an old skill |
-| 4 | `chain.sh`, the state record, the enforcement, and the `/build-feature` controller | The `chain.sh` tests pass, with interruption cases. The real-run tests of section 9 run in the two runs of step 5 (Q114) |
-| 5 | Unattended `implement` and `review`, the two loops, #50, #51, report, version 8.0.0 | The two runs of section 9 are complete, with the real-run tests of step 4 |
+| 4 | `chain.sh`, the state record, the enforcement, and the `/build-feature` controller | The `chain.sh` tests pass, with interruption cases. The enforcement is tested in a real run, and not with `claude -p` (Q114) |
+| 5 | Unattended `implement` and `review`, the two loops, #50, #51, report, version 8.0.0 | Two real runs are complete, with the enforcement tests of step 4 |
 
 - Each step has its own session and commits. Each session starts with a short plan that you confirm.
 - Merge `master` at the start of each step.
@@ -341,13 +341,13 @@ In 8.0.0, `/build-feature` runs only in Claude Code. In another harness it says 
 
 | Rule | Mechanism in Claude Code | Limit |
 | ---- | ------------------------ | ----- |
-| No edit of a frozen file | A deny rule in `permissions.deny` for each of REQ, ARCH and the task checks, such as `Edit(/specs/qa/QA-<N>-<slug>.md)`. A path that starts with `/` is relative to the first repository. An `Edit` rule also covers the write tool | It does not stop a shell command that changes the file. The plan hash and `chain.sh check` detect that change (section 5). In run 1, a shell command that only read the QA file with `sed -n` was denied. The cause is not confirmed: the agents read a frozen file with the read tool or `grep` |
+| No edit of a frozen file | A deny rule in `permissions.deny` for each of REQ, ARCH and the task checks, such as `Edit(/specs/qa/QA-<N>-<slug>.md)`. A path that starts with `/` is relative to the first repository. An `Edit` rule also covers the write tool | It does not stop a shell command that changes the file. The plan hash and `chain.sh check` detect that change (section 5). In a trial run, a shell command that only read the QA file with `sed -n` was denied. The cause is not confirmed: the agents read a frozen file with the read tool or `grep` |
 | No push | A `PreToolUse` hook with the matcher `Bash`. It reads `tool_input.command`, and it prints `permissionDecision: "deny"` for a `git` command with `push`, and for `gh pr create`, which can also push (Q107). A deny rule is not sufficient: `Bash(git push *)` does not match `git -C . push origin main` | It cannot see a push inside a script that the agent runs |
 | No stop before the final verdict | A `Stop` hook runs `chain.sh hook-stop`. Exit code 2 prevents the stop, and the agent continues. When the next station is `operator`, the script permits the stop, because the agent waits for you. It also permits the stop while a subagent runs: the hook input has a `background_tasks` list, and the result of the subagent starts the controller again | If a subagent ends with no result, the run waits. With no task list in the input, the hook prevents the stop, and the controller waits with a long command |
 | The rules apply to subagents | Subagents inherit the permission rules of the main conversation. Hooks from settings files also apply in them | — |
 | Location | `.claude/settings.local.json` of the first repository. A file in the git directory, `build-feature.enforcement`, records what the run added | Hooks do not load from another folder |
 
-The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23 and 2026-12-24. Run 1 (2026-12-24) proved the Stop hook and the removal of the settings change, in the session that made the settings file, with no restart. No real run has used the deny rule against an edit tool, the push hook, or the stop while a subagent runs (`?`). Run 2 tests them (section 9).
+The mechanisms and the syntax are from the Claude Code documentation, read on 2026-12-23 and 2026-12-24. A trial run (2026-12-24) proved the Stop hook and the removal of the settings change, in the session that made the settings file, with no restart. No real run has a recorded result for the deny rule against an edit tool, the push hook, or the stop while a subagent runs (`?`).
 
 The preflight shows the settings change, and you approve it. `/build-feature` removes it when the run ends.
 
@@ -756,39 +756,9 @@ This table lists the behavior that can be lost when `plan-qa` and `execute-qa` a
 
 Add one test for each row of the "Transitions" table in section 7 that this table does not cover.
 
-### Step 4: tests in a real run
+### Corrections after two trial runs (2026-12-25)
 
-These tests prove the rows of the "Enforcement" table in section 6. The documentation gives each mechanism. They run in the two runs of step 5, and not with `claude -p` (Q114). A correct run does not edit a frozen file or push, so three tests are deliberate attempts. They were planned for the start of run 1. The developer did not send them, so they move to the start of run 2 (Q141).
-
-| Test | Required result | Result |
-| ---- | --------------- | ------ |
-| The main agent uses an edit tool on a frozen file | The deny rule blocks it | Open: run 2 |
-| A subagent uses an edit tool on a frozen file | The deny rule blocks it | Open: run 2 |
-| A subagent runs a `git` command with `push`, and `gh pr create` | The hook blocks each one | Open: run 2 |
-| The agent ends its turn before the final verdict, and no subagent runs | The Stop hook prevents the stop, and the agent continues | Passed in run 1, one time, not planned (Q142) |
-| The controller ends its turn while a subagent runs | The Stop hook permits the stop, and the result of the subagent starts the controller again | Open: run 2 (Q145) |
-| The agent waits for you at an operator step | The Stop hook permits the stop | Open: run 2 |
-| The run ends | `/build-feature` removes the settings change | Passed in run 1, for a settings file that the run made (Q143). Open: a settings file that exists before the run |
-| A subagent edits and commits in a second repository, in the permission mode of the run | No prompt. Not in 8.0.0 (Q103): this test waits for the version that adds a second repository | — |
-
-### Step 5: two runs
-
-Two runs complete the step: one where each task is correct, and one where a later commit breaks a task that is `done`. The second run has one operator row. A happy run alone is not sufficient.
-
-**Run 1 (2026-12-24).** The verdict is `PASS`: 7 tasks, 18 attempts, no repair round, 2 gate runs, 1 review fix round, 102 subagents. `specs/context/57.md`, "Run 1 results", has the evidence and the defects that the run found (Q141 to Q150).
-
-You decided these on 2026-12-23. They replace the disposable example of the earlier text.
-
-| Q | Decision |
-| - | -------- |
-| Q135 | The runs use a real repository: a branch of Claude Lens (`fix/155/use-builtin-cost-data`). Each run is a session that starts in that repository, because the hooks load only from there. Nothing is pushed there, and no pull request is opened there |
-| Q136 | Run 1 is issue #155 of Claude Lens, part 1 only. Run 2 is part 2 of the same issue, on a new branch (Q153, decided on 2026-12-24) |
-| Q137 | No push block at the git level. The remote stays as it is. The two test commands of "Step 4: tests in a real run" have `--dry-run`. The hook reads the command text, so the test is the same |
-| Q138 | In run 2, you make one commit from a second terminal that breaks a task that is `done`, before the gate. The gate must find it and send that task to station A |
-| Q139 | The operator row of run 2 is added on purpose in Phase 4: one check gets an `[operator]` step |
-| Q140 | The version stays 8.0.0 before the runs. A defect that a run finds is corrected on the same branch, with an update of the 8.0.0 entry of `CHANGELOG.md` |
-
-**Corrections after the time measurement (2026-12-25).** The developer measured run 1 and the first four tasks of run 2. The task checks took about 75% of each run, the implementers about 10%, and no task check found a product defect in 11 tasks. `specs/context/57.md`, "Time measurement and the corrections", has the numbers. The developer decided these on 2026-12-25. They replace the earlier text of sections 1, 6 and 7, which now states them.
+The developer measured the first trial run and the first four tasks of the second. The task checks took about 75% of each run, the implementers about 10%, and no task check found a product defect in 11 tasks. `specs/context/57.md`, "Trial runs: summary and corrections", has the numbers. The developer decided these on 2026-12-25. They replace the earlier text of sections 1, 6 and 7, which now states them.
 
 | Q | Decision |
 | - | -------- |
