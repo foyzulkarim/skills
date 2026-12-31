@@ -8,7 +8,8 @@
  *   <stop.json>   the JSON line printed by `qa-browser.mjs stop` ({"videos":[...]}),
  *                 or by a `new-context` that replaced a context ({"replacedVideo",
  *                 "replacedClips"}). Pass "-" to read one from stdin.
- *   --verdict     one per case: PASS, PASS (judged), FAIL, PARTIAL, or SKIPPED.
+ *   --verdict     one per case: PASS, PASS (judged), FAIL, PARTIAL, UNKNOWN,
+ *                 PENDING-OPERATOR, or SKIPPED.
  *                 Skipped case segments are listed without producing a clip.
  *                 A clip without a verdict, or an unknown verdict, is a usage error —
  *                 a clip never speaks a wrong verdict or no verdict.
@@ -40,12 +41,14 @@ const VERDICTS = [
   ["PASS (judged)", "Passed, by judgment."],
   ["FAIL", "Failed."],
   ["PARTIAL", "Partial. Needs review."],
+  ["UNKNOWN", "Unknown. Needs review."],
+  ["PENDING-OPERATOR", "Waits for the operator."],
   ["SKIPPED", null],
 ];
 const SPOKEN = Object.fromEntries(VERDICTS);
 const canonical = (v) => VERDICTS.find(([k]) => k.toUpperCase() === v.toUpperCase())?.[0];
 const FONT = "/System/Library/Fonts/Supplemental/Arial.ttf";
-const CASE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const CASE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 function fail(error) {
   console.log(JSON.stringify({ ok: false, error }));

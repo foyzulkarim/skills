@@ -32,7 +32,7 @@ Invoke a marketplace skill with its plugin prefix, such as `/dev-pipeline:plan-r
 
 ## Use the skills
 
-- Start with the [pipeline and skill catalog](./dev-pipeline/README.md). It covers all five phases, optional QA, and the supporting skills.
+- Start with the [pipeline and skill catalog](./dev-pipeline/README.md). It covers all seven phases, the unattended run, optional QA, and the supporting skills.
 - Check the [tool requirements](./dev-pipeline/README.md#tool-requirements) for the skills you plan to use. Some need a specific CLI, data source, or agent capability.
 - Use the [local development commands](./CLAUDE.md#local-development) to test changes from this checkout. Use `npx skills` for standard installation.
 

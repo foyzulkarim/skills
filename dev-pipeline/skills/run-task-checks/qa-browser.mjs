@@ -71,7 +71,10 @@
  *                                     textContent equals expected after trim + whitespace
  *                                     collapse on both sides; --contains = substring of it.
  *                                     On failure: expected, actual, mode
+ *                                     A text match does not prove that the element is visible
+ *                                     (see "visible" in the answer); use assert-visible for that.
  *   get-attr <target> <attr>          read an attribute value
+ *   get-text <target>                 read one element's normalised text and report "visible" (judged-check evidence)
  *   count <target>                    number of matches (disambiguation)
  *   expect-request <method> <urlPattern> [status] [--contains]
  *                                     assert a request was captured IN THE CURRENT CASE: only
@@ -80,14 +83,20 @@
  *                                     buffer is searched and the answer carries a "warning".
  *                                     urlPattern uses the assert-url rule (exact; --contains
  *                                     = substring of the full URL)
- *   console-errors                    console errors + pageerror: exceptions since last check
+ *   console-errors                    console errors + pageerror: exceptions of the current case
+ *                                     not yet returned. Scoped like expect-request: with no
+ *                                     active case, only errors from outside a case; with no `case`
+ *                                     marker yet, the whole buffer. Both carry a "warning".
  *   network [filter]                  recent requests (method, url, status), with count
  *   route abort <urlPattern>          block matching requests
  *   route mock <urlPattern> <status> <body...>   fulfill with mock JSON response
  *   route list                        show active mocks/aborts on this context
  *   route clear                       remove all routes
+ *   viewport <width> <height>         resize the page; integers from 200 to 4000. The recorded
+ *                                     video keeps its own size
  *   screenshot <path>                 relative paths resolve against the CALLER's cwd;
- *                                     the returned path is always absolute
+ *                                     the returned path is always absolute; the answer carries
+ *                                     the "viewport" size
  *   key <key>                         press a keyboard key on the page (no target; e.g.
  *                                     `key Escape` to cancel a native drag in progress)
  *   mouse-down <target> [--at dx,dy]  move the real mouse to the target's centre (+ optional
@@ -223,6 +232,15 @@ export function matchRequest(requests, { method, pattern, status, contains = fal
   );
 }
 
+// console-errors: the errors in one scope, and those that stay buffered.
+// caseId undefined selects all; null selects errors that arrived outside a case.
+export function selectConsoleErrors(errors, caseId) {
+  const selected = [];
+  const rest = [];
+  for (const e of errors) (caseId === undefined || e.caseId === caseId ? selected : rest).push(e);
+  return { selected, rest };
+}
+
 // A target is `<text=|css=|role=...>` plus an optional raw Playwright chain after
 // the first " >> " (e.g. "text=Save >> nth=0"). chain is null when there is none.
 export function splitTarget(target) {
@@ -281,7 +299,7 @@ export function checkRunIdentity(daemon, client, cmdName, port) {
 
 const MAX_BODY = 1_000_000;
 const PROTOCOL = 1;
-const CASE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const CASE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const DRAIN_TIMEOUT_MS = 5_000;
 
 // A target matched more than one element: a command must not act on a guess.
@@ -765,12 +783,19 @@ function createPageHandlers({ base, fileEnv, resolveShotPath }) {
       const expected = rest.join(" ");
       const loc = await resolveUnique(entry.page, target);
       const actual = normalizeText(await loc.textContent({ timeout: 10_000 }));
-      return { ok: textMatches(actual, expected, { contains }), expected: normalizeText(expected), actual: actual.slice(0, 200), mode: contains ? "contains" : "exact" };
+      const visible = await loc.isVisible();
+      return { ok: textMatches(actual, expected, { contains }), expected: normalizeText(expected), actual: actual.slice(0, 200), mode: contains ? "contains" : "exact", visible };
     },
     async "get-attr"([target, attr], entry) {
       const loc = await resolveUnique(entry.page, target);
       const value = await loc.getAttribute(attr, { timeout: 10_000 });
       return { ok: true, target, attr, value };
+    },
+    async "get-text"([target], entry) {
+      const loc = await resolveUnique(entry.page, target);
+      const text = normalizeText(await loc.textContent({ timeout: 10_000 }));
+      const visible = await loc.isVisible();
+      return { ok: true, target, text: text.slice(0, 2000), visible, ...(text.length > 2000 && { truncated: true }) };
     },
     async count([target], entry) {
       return { ok: true, target, count: await resolveTarget(entry.page, target).count() };
@@ -799,18 +824,33 @@ function createPageHandlers({ base, fileEnv, resolveShotPath }) {
       };
     },
     async "console-errors"(_args, entry) {
-      const errs = entry.consoleErrors.splice(0);
-      return { ok: errs.length === 0, errors: errs, count: errs.length };
+      const lastCase = entry.activeCase;
+      const caseId = lastCase?.id ?? (entry.cases.length ? null : undefined);
+      const warning = lastCase ? undefined : entry.cases.length
+        ? "no active case on this context — returned only errors that arrived outside a case"
+        : "no `case` marker on this context — returned the whole buffer, so an error may come from an earlier step";
+      const { selected, rest } = selectConsoleErrors(entry.consoleErrors, caseId);
+      entry.consoleErrors = rest;
+      const errors = selected.map((e) => e.text);
+      return { ok: errors.length === 0, errors, count: errors.length, case: lastCase ? lastCase.id : null, ...(warning && { warning }) };
     },
     async network([filter], entry) {
       const list = filter ? entry.requests.filter((r) => r.url.includes(filter)) : entry.requests;
       return { ok: true, requests: list.slice(-30), count: list.length };
     },
+    async viewport([w, h], entry) {
+      const [width, height] = [w, h].map(Number);
+      if (![w, h].every((v) => /^\d+$/.test(v ?? "")) || ![width, height].every((n) => n >= 200 && n <= 4000)) {
+        return { ok: false, error: "usage: viewport <width> <height> — integers from 200 to 4000" };
+      }
+      await entry.page.setViewportSize({ width, height });
+      return { ok: true, viewport: { width, height } };
+    },
     async screenshot([p], entry, callerCwd) {
       const abs = resolveShotPath(p, callerCwd);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       await entry.page.screenshot({ path: abs, fullPage: true });
-      return { ok: true, path: abs };
+      return { ok: true, path: abs, viewport: entry.page.viewportSize() };
     },
     async eval(a, entry) {
       const result = await entry.page.evaluate(a.join(" "));
@@ -818,7 +858,7 @@ function createPageHandlers({ base, fileEnv, resolveShotPath }) {
     },
     async "case"([id, ...label], entry) {
       if (!id || !CASE_ID.test(id)) {
-        return { ok: false, error: "case ID must start with a letter or digit and contain only letters, digits, hyphens, or underscores" };
+        return { ok: false, error: "case ID must start with a letter or digit and contain only letters, digits, dots, hyphens, or underscores" };
       }
       const at = Date.now();
       const marker = { id, label: label.join(" "), at };
@@ -989,11 +1029,12 @@ export function createBrowserRuntime(values, fileEnv) {
       // creation, so offsets measured from here fall at or just after the true
       // start — a clip starts slightly early, never late.
       const entry = { ctx, page, consoleErrors: [], requests: [], routes: [], startedAt: Date.now(), cases: [], activeCase: null };
+      const pushError = (text) => pushBounded(entry.consoleErrors, { text, caseId: entry.activeCase?.id ?? null });
       page.on("console", (m) => {
         if (m.type() !== "error") return;
-        pushBounded(entry.consoleErrors, m.text());
+        pushError(m.text());
       });
-      page.on("pageerror", (e) => pushBounded(entry.consoleErrors, `pageerror: ${e.message}`));
+      page.on("pageerror", (e) => pushError(`pageerror: ${e.message}`));
       const requestCases = new WeakMap();
       page.on("request", (request) => requestCases.set(request, entry.activeCase?.id ?? null));
       page.on("response", (response) => {

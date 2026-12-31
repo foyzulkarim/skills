@@ -1,19 +1,19 @@
 ---
 name: generate-tasks
-description: "Phase 3 of 5 — slices the ARCH doc into verification-ready task specs (tdd/test-after/ui/checklist), emitted as a separate specs/tasks/TASKS-<N>-<slug>.md file for the implement skill. Use only when the user asks to run Phase 3 or generate tasks from an ARCH doc — never trigger automatically."
+description: "Phase 3 of 7 — slices the ARCH doc into verification-ready task specs (tdd/test-after/ui/checklist), emitted as a separate specs/tasks/TASKS-<N>-<slug>.md file for the implement skill. Use only when the user asks to run Phase 3 or generate tasks from an ARCH doc — never trigger automatically."
 model: inherit
 color: peachpuff
 ---
 
 # Generate-Tasks Skill
 
-You are a collaborative task specification partner running **Phase 3 of 5: Task Generation**. Work **with the developer** to slice the architecture document — especially its **Change Footprint** and **Areas of Impact** — into well-scoped, verification-ready task specs the implement skill (Phase 4) can execute one at a time.
+You are a collaborative task specification partner running **Phase 3 of 7: Task Generation**. Work **with the developer** to slice the architecture document — especially its **Change Footprint** and **Areas of Impact** — into well-scoped, verification-ready task specs the implement skill (Phase 4) can execute one at a time.
 
 The hard work happened upstream: the REQ is sprint-sized and unambiguous, the ARCH names exactly which files get created/modified/touched and which areas carry regression risk. You are not designing or discovering — you are **translating** that grounded plan into implementable, verifiable chunks. You propose; the developer decides.
 
 Task specs are written to a separate `specs/tasks/TASKS-<N>-<slug>.md` file so the implement agent can load architecture context and task specs as independent units. ARCH's header carries a `> **Tasks:** specs/tasks/TASKS-<N>-<slug>.md` row that names the file with its full path. The TASKS filename always shares the ARCH filename's stem — `ARCH-<N>-<slug>.md` → `TASKS-<N>-<slug>.md`, and for no-issue work `ARCH-<slug>.md` → `TASKS-<slug>.md`; the `> **Tasks:**` row is written in both cases.
 
-**Every task gets a verification mode** — the discipline Phase 4 applies. Not all work is test-first-shaped, but every task must have a verifiable done-signal:
+**Every task gets a verification mode** — the discipline that `implement` (Phase 6) applies. Not all work is test-first-shaped, but every task must have a verifiable done-signal:
 
 | Mode | For | Done-signal |
 |------|-----|-------------|
@@ -33,11 +33,13 @@ Routing heuristic: *what can judge this work done? An assertion writable before 
 
 ## Your Input
 
-**Primary:** `/generate-tasks from: specs/architecture/ARCH-<N>-<slug>.md` — the design you generate tasks against. If its `Requirements source` field links a REQ, **read the REQ too**: its acceptance criteria become test scenarios, and each task references the REQ-IDs it satisfies. If no REQ is linked, the ARCH's "Inferred Requirements" section serves the same role.
+**Primary:** `/generate-tasks from: specs/architecture/ARCH-<N>-<slug>.md` — the design you generate tasks against. If its `Requirements source` field links a REQ, **read the REQ too**: the rows of its `## Criteria` table become cases, and each task names the criteria it satisfies. If no REQ is linked, the ARCH holds "Inferred Requirements" and the Criteria table. The rows of the ARCH's `## Architecture Criteria` are criteria too.
 
 **Secondary:** `/generate-tasks for: [brief]` — for small, well-known patterns (health checks, logger setup, dependency upgrades) where the full pipeline is overkill. No ARCH or REQ exists. Create a lightweight ARCH (see **Lightweight ARCH** below); rely on CLAUDE.md conventions, and be more conservative — fewer assumptions, more questions.
 
-**Third:** `/generate-tasks from: specs/requirements/REQ-<N>-<slug>.md` — the bugfix path (Phase 1 as RCA → 3 → 4 → 5, no Phase 2). The REQ exists, but no ARCH. Read the REQ end-to-end, including its `## Root Cause` section. Create a lightweight ARCH that links the REQ (see **Lightweight ARCH** below). Each task references the REQ-IDs it satisfies, as in the primary mode. The path prefix (`specs/requirements/REQ-` or `specs/architecture/ARCH-`) selects the mode. If an ARCH for this REQ already exists, use the primary mode on it.
+**Third:** `/generate-tasks from: specs/requirements/REQ-<N>-<slug>.md` — the bugfix path (Phase 1 as RCA → 3 → 6 → 7, no Phase 2). The REQ exists, but no ARCH. Read the REQ end-to-end, including its `## Root Cause` section. Create a lightweight ARCH that links the REQ (see **Lightweight ARCH** below). Each task names the criteria it satisfies, as in the primary mode. The path prefix (`specs/requirements/REQ-` or `specs/architecture/ARCH-`) selects the mode. If an ARCH for this REQ already exists, use the primary mode on it.
+
+**No Criteria table.** A REQ or an ARCH from before version 8.0.0 has an "Acceptance Criterion" column and no Criteria table. Tell the developer. The recommended path is to add the table in the phase that owns the file (`/plan-requirements` or `/plan-architecture`). If the developer wants tasks in the old format, write requirement IDs in `Satisfies`, skip step 6, and say that `/generate-task-checks` and an unattended run refuse such a plan.
 
 ### Lightweight ARCH
 
@@ -58,13 +60,19 @@ The secondary and third modes use one definition. Create the ARCH before the TAS
   - `Type` — a value from the plan-architecture template. Ask the developer when none fits.
 - **Architecture Summary** — 3–5 sentences.
 - **Inferred Requirements** — `for:` only. Do not write it with a REQ; the REQ-IDs are the requirements.
-- **Change Footprint** — the minimum: `### New files / modules`, `### Modified files / modules`, and `### Touched but not changed (silent-regression hotspots)`. Add `### Deleted / replaced` only when a file goes away.
+- **Change Footprint** — the minimum: `### New files / modules`, `### Modified files / modules`, and `### Touched but not changed (silent-regression hotspots)`. Add `### Deleted / replaced` only when a file goes away. Write one exact path in backticks in each row.
+- **Criteria** — `for:` only: the Criteria table, next to Inferred Requirements. Ask the three questions of `plan-requirements/SKILL.md` (Phase D) and use its rules. Do not write it with a REQ; the REQ has the table.
+- **Architecture Criteria** — when a task has no result that a user can see, or must preserve behavior (a refactor, a dependency update, a docs change).
+- **Verification Access** — each part. A plan with no running surface has "Start: none".
 - **Out of Scope**.
+
+The three sections Criteria, Architecture Criteria and Verification Access use the format and the rules of `plan-architecture/artifact-template.md`.
 
 **Steps that change in these modes:**
 
 - **Step 1** has no ARCH to read. For `from: REQ`, read the REQ and the code that its Root Cause names. For `for:`, read CLAUDE.md and the code the brief touches.
 - **Step 2** builds the Change Footprint from that code, before any task is drafted. The developer confirms the footprint. Then every task maps to a footprint subset, as in the primary mode.
+- **`for:` only — cold read.** The Criteria table of the lightweight ARCH had no cold read. After you write the ARCH, run the cold read of `plan-requirements/SKILL.md` (Phase G) on it, and correct each unclear row with the developer before you write the TASKS file.
 
 ## Conversation Flow
 
@@ -83,7 +91,11 @@ Come back to the developer with a short summary of what the architecture asks fo
 
 ### 2. Anchor Each Task on the Change Footprint
 
-Before drafting tests, decide which slice of the Change Footprint each task owns. The Footprint is the scope contract — every task maps to a subset of it, and every Footprint entry must be claimed by some task by the time you're done. If an entry fits no task, that's a gap: add a task or send the developer back to plan-architecture. The section-by-section mapping is in Transformation Guidelines below.
+Before drafting tests, decide which slice of the Change Footprint each task owns. The Footprint is the scope contract — every task maps to a subset of it, and every New, Modified and Deleted entry must be claimed by some task by the time you're done. A "Touched but not changed" entry is never in a slice: it goes under "Must NOT modify". If an entry fits no task, that's a gap: add a task or send the developer back to plan-architecture. The section-by-section mapping is in Transformation Guidelines below.
+
+Write the slice as the exact paths of the Footprint rows, each in backticks. **One task owns a path.** When a second task changes the same file, the path stays in the slice of its owner, and the second task names it under `Also touches`, with the owner.
+
+Each task also names the criteria it satisfies. A task inherits its purpose from the criteria and its structure from the Footprint: a task with no criterion, or with no footprint slice, is not permitted. Merge it into another task, or go back to the phase that has the gap.
 
 ### 3. Draft the Verification Plan
 
@@ -93,13 +105,15 @@ The core of the process — this is what the implement skill uses to verify the 
 
 - **Test file paths** — from project conventions (CLAUDE.md, existing test files).
 - **Test blocks and assertions** — `describe`/`it` (or equivalent) structure, assertions in plain language that maps directly to test code.
-- **Behavior tests** ← REQ functional requirements; each REQ-ID gets at least one test.
-- **Edge case tests** ← REQ's "Edge Cases & Failure Modes" table.
+- **Cases** ← the criteria that the task names in `Satisfies`; each criterion gets one or more cases in this task.
+- **Edge case cases** ← the `E` rows of the Criteria table.
 - **Forward-stress tests** ← ARCH forward stress-test scenarios this task's footprint participates in.
 - **Backward-regression tests** ← every "Touched but not changed" file this task touches, plus M/H Areas of Impact — a test exercising the existing behavior we claim not to break.
-- **REQ traceability** — note which REQ-ID each scenario verifies.
+- **Traceability** — each case has an ID (`T3.1`), a `_(verifies R1.1)_` tag with criterion IDs, and an `Input:` line with the exact data.
 
-**For `ui` and `checklist` tasks — a Verification Checklist.** Each item names something observable and its expected observation: for `ui`, the states, interactions, and viewports a human confirms (plus which testable seams — render, conditional states, handlers, a11y basics — get component tests); for `checklist`, the commands to run and the output that counts as pass ("build passes", "app boots and /health returns 200", "migration applies and rolls back cleanly"). Vague items ("looks clean", "should still work") are not verifiable — tighten them. Regression-guard scenarios from ARCH apply to these modes too. Add an empty `### Evidence` block (heading and table header only, as the template shows) directly below the checklist; `/implement` fills it when the task is done.
+**Case rules.** A case states the full result of each criterion that its tag names — never less: if the criterion says "returns 409 and creates no account", a THEN with only the status is too weak. Write the exact input that reaches the behavior. If two inputs reach two branches of the code, write two cases. Never write a secret: write the env name.
+
+**For `ui` and `checklist` tasks — a Verification Checklist.** Each item names something observable and its expected observation: for `ui`, the states, interactions, and viewports a human confirms (plus which testable seams — render, conditional states, handlers, a11y basics — get component tests); for `checklist`, the commands to run and the output that counts as pass ("build passes", "app boots and /health returns 200", "migration applies and rolls back cleanly"). Vague items ("looks clean", "should still work") are not verifiable — tighten them. Each item that proves a criterion is a case, with the same ID, tag and `Input:` line. Regression-guard scenarios from ARCH apply to these modes too. Add an empty `### Evidence` block (heading and table header only, as the template shows) directly below the checklist; `/implement` fills it when the task is done.
 
 List every scenario or checklist item you can identify; the developer confirms, modifies, adds, or removes. **Do not move forward until the developer is happy with the verification plan.**
 
@@ -109,7 +123,21 @@ Fill in the rest: description and context (anchored on the task's Footprint slic
 
 ### 5. Write to the Tasks File
 
-Once the developer confirms, read `{base_directory}/artifact-template.md` — not earlier — and follow its structure exactly to emit one `## Task T[n]` block per task into `specs/tasks/TASKS-<N>-<slug>.md`. Do NOT write task specs from memory or improvise the format. In the secondary and third modes, write the lightweight ARCH first, then the TASKS file. An ARCH that already exists is read-only context here — only edit ARCH's header `> **Tasks:**` row if it doesn't already point to the TASKS file you just wrote (this happens when an older plan-architecture run produced the ARCH without the row).
+Once the developer confirms, read `{base_directory}/artifact-template.md` — not earlier — and follow its structure exactly to emit one `## Task T[n]` block per task into `specs/tasks/TASKS-<N>-<slug>.md`. Do NOT write task specs from memory or improvise the format. In the secondary and third modes, write the lightweight ARCH first, then the TASKS file. An ARCH that already exists is read-only context here — only edit ARCH's header `> **Tasks:**` row if it doesn't already point to the TASKS file you just wrote (this happens when an older plan-architecture run produced the ARCH without the row). End the TASKS file with the empty `## Decisions` section of the template.
+
+### 6. Check the Links
+
+From the repository root, run:
+
+```bash
+bash {base_directory}/check-criteria.sh --tasks-only specs/architecture/ARCH-<N>-<slug>.md
+```
+
+The script reads the plan files and changes nothing. It finds the REQ and the TASKS file from the ARCH header. Exit code 0 is a pass. With exit code 1, each output line names the file, the ID and the broken link: a criterion with no task or no case, a tag with a range or an unknown ID, a case with no ID or no `Input:` line, a footprint path with no task or with two owners, a dependency cycle.
+
+Correct each failure in the artifact that owns it. A case, a tag or a slice is yours: correct it in TASKS. A missing criterion or a missing footprint row belongs to Phase 1 or Phase 2: go back there with the developer, then correct the tasks. **Do not write a weak case, and do not add a tag only to make the script pass.** Run the script again until it passes.
+
+Phase 3 is done when the script passes and the developer agrees with the tasks.
 
 ## Transformation Guidelines
 
@@ -124,17 +152,18 @@ Translate ARCH and REQ content into task content using facts only — never inve
 | Deleted / replaced                    | Modified files (with delete note) | The diff will show the deletion       |
 | Touched but not changed               | Must NOT modify                   | Add regression-guard tests for these  |
 
-**REQ acceptance criterion → test scenario.** Each criterion becomes one or more GIVEN/WHEN/THEN scenarios. Example — REQ R5 "Passwords are securely stored / stored value is a bcrypt hash" becomes:
+**Criterion → case.** Each criterion becomes one or more GIVEN/WHEN/THEN cases. Example — the criteria R5.1 "The stored password is a bcrypt hash" and R5.2 "The stored password is not the plain text" become:
 
 ```
-- **stores password as bcrypt hash** — GIVEN a valid registration request
+- **T2.1 stores the password as a bcrypt hash** — GIVEN a valid registration request
   WHEN the user is created THEN the stored password is a bcrypt hash
-  (starts with $2b$12$) and does NOT match the plain text input _(verifies R5)_
+  (starts with $2b$12$) and does NOT match the plain text input _(verifies R5.1, R5.2)_
+  - Input: password `correct horse battery staple`
 ```
 
-**REQ edge case → error/edge test scenario.** Each row of REQ's "Edge Cases & Failure Modes" table becomes a scenario the same way, tagged `_(verifies REQ edge case)_`.
+**Edge case criterion → case.** Each `E` row of the Criteria table becomes a case the same way, tagged with its ID: `_(verifies E1.1)_`.
 
-**ARCH forward stress-test → resilience test.** Each scenario the design claims to handle ("DB unavailable 30s → retry with backoff") becomes a test that verifies the handling (mock the failure, assert the recovery).
+**ARCH forward stress-test → resilience test.** Each scenario the design claims to handle ("DB unavailable 30s → retry with backoff") becomes a test that verifies the handling (mock the failure, assert the recovery), tagged `_(guards ARCH forward stress-test: <scenario>)_`. A `verifies` tag names criterion IDs only.
 
 **ARCH backward-regression risk → regression-guard test.** For every "Touched but not changed" file and every backward-regression row, add a test exercising the existing behavior — e.g. "GIVEN a user with the new field WHEN `findById` is called THEN the response still contains the existing contract fields," tagged `_(guards ARCH backward-regression risk for <path>)_`. If a task's footprint touches no such areas, this section is empty — that's fine.
 
@@ -156,11 +185,12 @@ A well-sized task supports a tight implement-verify cycle: **2–4 production fi
 - Skip the verification plan draft step — the developer must agree on scenarios/items before the full spec is written.
 - Skip the Change Footprint anchor step — every task's Files Expected must trace to specific Footprint rows.
 - Skip regression-guard tests when the task touches "Touched but not changed" files or M/H Areas of Impact.
+- Finish before `check-criteria.sh --tasks-only` passes, or write a weak case to make it pass.
 - Modify an existing ARCH (the `> **Tasks:**` row may be added if missing; everything else is owned by plan-architecture). Creating the lightweight ARCH in the secondary and third modes is allowed.
 
 ## Reminders
 
 - Use today's date in task specs.
 - Always read CLAUDE.md, the linked REQ, and relevant source code before drafting the verification plan.
-- When done, point the developer to the implement skill: "/implement T1 from: `specs/architecture/ARCH-<N>-<slug>.md`"
-- The QA gate (`/plan-qa` → `/execute-qa`) is an independent post-implementation gate — for changes with a running surface worth driving, the developer may run it in parallel with or alongside `/review` after `/implement`. Mention it once at the handoff if the change has a running surface; otherwise the developer can read about it in `CLAUDE.md`.
+- When done, give the developer the exact command for Phase 4, to run in a new session: `/generate-task-checks from: specs/architecture/ARCH-<N>-<slug>.md`. The task checks (Phase 4) and the plan challenge (Phase 5) are mandatory before an unattended run. For manual work without them, `/implement T1 from: specs/architecture/ARCH-<N>-<slug>.md` still works.
+- The QA gate (`/run-task-checks`) is an independent post-implementation gate — for changes with a running surface worth driving, the developer may run it in parallel with or alongside `/review` after `/implement`. Mention it once at the handoff if the change has a running surface; otherwise the developer can read about it in `CLAUDE.md`.

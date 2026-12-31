@@ -7,7 +7,7 @@ color: cyan
 
 # Move-to-Worktree
 
-Companion to `/start-task` for parallel Phase 4 lanes. `/start-task` leaves the
+Companion to `/start-task` for parallel implementation lanes (Phase 6). `/start-task` leaves the
 primary checkout *on* the new feature branch; this skill moves that branch into
 its own worktree and puts the primary back on the default branch — one
 worktree + one branch + one agent session per in-flight issue.
@@ -51,8 +51,9 @@ Non-zero exit → hard-stop, print stderr verbatim.
 The script's summary block (worktree path, branch), plus: *"Prepare the worktree
 as your project requires (install dependencies, configure ports, etc.), then
 open a new agent session there and continue the pipeline
-(`/plan-architecture` / `/implement` → `/review` → `/commit` → PR with
-`Closes #N`)."*
+(`/plan-architecture` → `/generate-tasks` → `/implement` → `/review` →
+`/commit` → PR with `Closes #N`; with an approved plan, `/build-feature` runs
+`/implement` and `/review` unattended)."*
 
 When the PR has squash-merged, `/finish-worktree <issue#>` (run back in the
 primary) does the teardown.
