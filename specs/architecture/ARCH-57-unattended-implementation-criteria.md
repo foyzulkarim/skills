@@ -5,7 +5,7 @@
 > **Revision:** 10
 > **Requirements source:** issue #57 and `specs/context/57.md`
 > **Type:** feature
-> **Status:** draft for the developer's review. The developer approved the 16 part decisions (Q168 to Q183) on 2026-12-31. The design decisions Q184 to Q197 in section 10 are from the agent, and wait for the developer. No skill has changed.
+> **Status:** approved by the developer on 2026-12-31: the 16 part decisions (Q168 to Q183) and the design decisions (Q184 to Q197) in section 10. No step of section 8 has started, and no skill has changed.
 
 This document states the design that the next steps build. The skills on this branch still follow revision 9. Its text is in git: `git show f1c2d18:specs/architecture/ARCH-57-unattended-implementation-criteria.md`. Where `docs/criterion-format.md` or a skill differs from this document, this document is correct, and step 1 to step 6 (section 8) remove the difference.
 
@@ -533,7 +533,7 @@ The targets are judgments of the agent. They are not proven to be possible.
 | Q182 | Operator station | Remove: a list in the report |
 | Q183 | Report | Keep, with a part for problems outside the plan |
 
-**Decided by the agent to complete the design. The developer has not confirmed these:**
+**Proposed by the agent to complete the design, and approved by the developer on 2026-12-31:**
 
 | Q | Decision | Reason | Other choice |
 | - | -------- | ------ | ------------ |
